@@ -76,7 +76,7 @@ export function AdhesionRunDetail({ row, run, included, overridden, onInclude, o
         <dt>Concentration</dt><dd>{m?.concentrationM.value ?? '—'} M <small className={m?.concentrationM.source === 'default' ? 'warn' : ''}>{m?.concentrationM.source}</small></dd>
         <dt>Substrate</dt><dd>{m?.substrate.value ?? '—'}{m?.substrate.original && m.substrate.original !== m.substrate.value ? <small> (group; this file: “{m.substrate.original}”)</small> : null} <small>{m?.substrate.source}</small></dd>
         {m?.gel.value && <><dt>Gel</dt><dd>{m.gel.value} <small>{m.gel.source}</small></dd></>}
-        <dt>Dwell time</dt><dd>{row.cond.hold === '—' ? '—' : `${row.cond.hold} s`} <small>{c.holdTimeS !== null ? 'from Wait block' : row.cond.hold !== '—' ? 'from file name' : ''}</small></dd>
+        {c.holdTimeS !== null && <><dt>Wait before the run</dt><dd>{c.holdTimeS} s <small>(Wait block; a pause, not a dwell time)</small></dd></>}
         <dt>Repeat</dt><dd>{m?.repeat.value ?? '—'}</dd>
         {run.facts.map(([k, v]) => <FactRow key={k} k={k} v={v} />)}
         <dt>Movement</dt><dd>{c.operation}, {c.amplitudeMm ?? '—'} mm at {c.velocityMmS ?? '—'} mm/s{c.stageAxis ? ` (${c.stageAxis})` : ''}</dd>

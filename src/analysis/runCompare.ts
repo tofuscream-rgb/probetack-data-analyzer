@@ -32,9 +32,12 @@ export function runCondition(m: ExperimentMeta | undefined): RunCondition {
   };
 }
 
-/** The holding time from the Wait block when the file name gives none. */
-export const withRecordedHold = (c: RunCondition, holdTimeS: number | null): RunCondition =>
-  c.hold === '—' && holdTimeS !== null ? { ...c, hold: String(holdTimeS) } : c;
+/**
+ * Conditions of a Lap Shear or 90° Peel run. These tests have no dwell (contact holding) time: a Wait
+ * block before the run is only a pause (e.g. before a peel script), and a time in the file name is
+ * not a dwell either, so runs are never split or compared by dwell.
+ */
+export const withoutDwell = (c: RunCondition): RunCondition => (c.hold === '—' ? c : { ...c, hold: '—' });
 
 export interface CompareItem {
   id: string;

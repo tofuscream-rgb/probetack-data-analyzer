@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzePeel } from '../src/analysis/peel';
+import { runCondition, withoutDwell } from '../src/analysis/runCompare';
+import { inferMetadata } from '../src/parser/pathMetadata';
 import { parseSource, guessMode, detectMode, modeFromPath } from '../src/parser/loader';
 import { defaultPeel } from '../src/state/defaults';
 import { migrateState } from '../src/storage/project';
@@ -189,6 +191,18 @@ describe('90° peel', () => {
     expect(detectMode(note, 'peel')).toMatchObject({ mode: 'peel', by: 'current' });
     const tack = await loadSynthetic();
     expect(detectMode(tack.find((l) => l.cycles.length)!, 'peel').mode).toBe('tack');
+  });
+
+  it('gives 90° peel runs no dwell time, even after a Wait block or with a time in the file name', async () => {
+    const rows = Array.from({ length: 50 }, (_, i) => `${(i / 100).toFixed(6)}\t${(-i * 0.05).toFixed(6)}\t0\t0\t${(i < 5 ? 0 : -200).toFixed(6)}`);
+    const head = 'Time, s\tPosition (z), mm\tPosition (x), mm\tPosition (y), mm\tFz, gf';
+    const text = ['<Mach-1 File>', '<Wait>', 'Wait:\t00:00:05', '<DATA>', head, '0\t0\t0\t0\t0', '0.01\t0\t0\t0\t0', '<END DATA>', '<Scripts>', 'Script 1', '1VA5;2VA5;', '1PR-65;2PR-65;', '<DATA>', head, ...rows, '<END DATA>'].join('\r\n');
+    const l = await parseSource({ path: '90 peel/0.25 2.5M/glass 5s.txt', bytes: enc(text) });
+    expect(detectMode(l, 'tack').mode).toBe('peel');
+    expect(l.cycles[0].holdTimeS).toBe(5); // recorded, shown as the wait before the run
+    const cond = runCondition(inferMetadata(l.parsed.path));
+    expect(cond.hold).toBe('5');
+    expect(withoutDwell(cond).hold).toBe('—');
   });
 
   it('opens older projects with empty 90° peel state and keeps saved peel dimensions', () => {

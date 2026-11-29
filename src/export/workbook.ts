@@ -57,9 +57,7 @@ export function buildWorkbookSheets(derived: Derived, project: ProjectState, opt
   const ufa = Math.abs(uf);
   const pos = s.forceSign === 'positive';
   const zSign = pos ? -1 : 1;
-  const u = pos ? `${s.forceUnit}, positive` : s.forceUnit;
-  // With "positive", every force is reported as a magnitude: nothing in the summaries is negative.
-  const fv = (v: number) => (pos ? Math.abs(v * uf) : v * uf);
+  const u = pos ? `${s.forceUnit}, sign inverted` : s.forceUnit;
   const selected = opts.cycleIds.map((id) => derived.results.get(id)).filter((r): r is CycleResult => !!r);
   const exportedAt = new Date().toISOString();
 
@@ -94,7 +92,7 @@ export function buildWorkbookSheets(derived: Derived, project: ProjectState, opt
       m.substrate.value, num(m.nominalHoldS.value), num(m.repeat.value), cyc.length, h['Date'] ?? '', cyc[0]?.cycle.time ?? '',
       h['Load Cell Name'] ?? '', num(Number(h['Load Cell Calibration Factor'])), num(Number(h['Load Cell Offset'])),
       h['Load Cell Low-pass filter'] ?? '', h['Load Cell Low-pass filter Order'] ?? '', h['Load Cell Low-pass filter Cutoff frequency (Hz)'] ?? '',
-      num(fv(med)), r.file.sha256, [...m.notes, ...r.file.issues.map((i) => `${i.severity}: ${i.message}`)].join(' | '),
+      num(med * uf), r.file.sha256, [...m.notes, ...r.file.issues.map((i) => `${i.severity}: ${i.message}`)].join(' | '),
     ]);
   }
 
@@ -119,10 +117,10 @@ export function buildWorkbookSheets(derived: Derived, project: ProjectState, opt
     s2.push([
       r.cycle.cycleId, num(m.chargeRatio.value), num(m.concentrationM.value), m.substrate.value, num(r.holdTimeS), r.file.name,
       r.file.path, num(m.repeat.value), r.cycle.cycleNumber, r.cycle.operation, num(r.cycle.amplitudeMm), num(r.cycle.velocityMmS),
-      r.cycle.date, r.cycle.time, num(fv(r.peakRaw)), num(fv(r.raw.min)), num(fv(r.raw.max)),
-      num(r.raw.absPeak * ufa), num(fv(r.raw.mean)), num(r.raw.sd * ufa), r.raw.n, num(r.raw.tAtMin), num(r.raw.tAtMax), num(r.raw.zAtMin),
+      r.cycle.date, r.cycle.time, num(r.peakRaw * uf), num(r.raw.min * uf), num(r.raw.max * uf),
+      num(r.raw.absPeak * ufa), num(r.raw.mean * uf), num(r.raw.sd * ufa), r.raw.n, num(r.raw.tAtMin), num(r.raw.tAtMax), num(r.raw.zAtMin),
       num(r.raw.zAtMax), num(r.raw.dispAtMin), num(r.raw.dispAtMax), num(r.baseline === null ? null : r.baseline * uf),
-      num(r.raw.baselineMin === null ? null : r.raw.baselineMin * uf), num(fv(r.peakProcessed)), r.processed.n, r.excludedByRule,
+      num(r.raw.baselineMin === null ? null : r.raw.baselineMin * uf), num(r.peakProcessed * uf), r.processed.n, r.excludedByRule,
       r.excludedManual, num(r.cycleScore), num(r.points.maxScore), num(r.modZ === null ? null : r.modZ * zSign), r.qc,
       r.flags.filter((f) => f.cls !== 'green').map((f) => f.message).join(' | '),
       STATUS_LABEL[r.status], r.statusReason,
@@ -166,8 +164,8 @@ export function buildWorkbookSheets(derived: Derived, project: ProjectState, opt
   const keys = conditionKeys(project.groupBy);
   const runCols = (t: string) => [`${t} runs (n)`, `${t} run mean (${u})`, `${t} run SD (${u})`, `${t} run median (${u})`, `${t} run CV`];
   const repeatCols = (t: string) => [`${t} repeats (n)`, `${t} repeat mean (${u})`, `${t} repeat SD (${u})`, `${t} repeat CV`];
-  const runVals = (st: SummaryStats) => [st.n, num(fv(st.mean)), num(st.sd * ufa), num(fv(st.median)), num(st.cv)];
-  const repeatVals = (st: SummaryStats) => [st.nRepeats, num(fv(st.repeatMean)), num(st.repeatSD * ufa), num(st.repeatCV)];
+  const runVals = (st: SummaryStats) => [st.n, num(st.mean * uf), num(st.sd * ufa), num(st.median * uf), num(st.cv)];
+  const repeatVals = (st: SummaryStats) => [st.nRepeats, num(st.repeatMean * uf), num(st.repeatSD * ufa), num(st.repeatCV)];
   s6.push([...keys.map((k) => GROUP_LABEL[k]), ...runCols('Raw'), ...runCols('Processed'), ...repeatCols('Raw'), ...repeatCols('Processed'), 'Warning']);
   const selectedSet = new Set(opts.cycleIds);
   for (const g of derived.groups) {
@@ -246,7 +244,7 @@ export function buildWorkbookSheets(derived: Derived, project: ProjectState, opt
     ['Exported at', exportedAt, ''],
     ['Peak metric', peakLabel(s), ''],
     ['Force unit', s.forceUnit, `1 gf = ${GF_TO_N} N (unit conversion only; unrelated to the load-cell calibration factor).`],
-    ['Force sign', FORCE_SIGN_LABEL[s.forceSign], 'Display and export only: forces are shown as positive values (magnitudes). Calculations, flags and the point-data sheets use the recorded values.'],
+    ['Force sign', FORCE_SIGN_LABEL[s.forceSign], 'Display and export only: summary forces are multiplied by −1 so adhesion is positive. Calculations, flags and the point-data sheets use the recorded values.'],
     ['Displacement definition', DISPLACEMENT_LABEL[s.displacementMode], 'z₀ = first recorded z of each movement.'],
     ['Baseline mode', s.baselineMode, s.baselineMode === 'holdMean' ? `Mean of the last ${s.baselineHoldLastS} s of the preceding hold.` : s.baselineMode === 'moveInterval' ? `Mean of movement interval ${s.baselineInterval[0]}–${s.baselineInterval[1]} s.` : 'No baseline correction.'],
     ['Smoothing / extra filtering', 'None', 'No additional low-pass filter is applied. The instrument filter settings are listed per file on Experiment Summary.'],

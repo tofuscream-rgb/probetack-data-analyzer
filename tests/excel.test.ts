@@ -46,7 +46,7 @@ describe('Excel export', () => {
     expect(runSheet).toContain('Status reason');
     expect(runSheet).toContain('Excluded manually: test exclusion');
     const stats = strFromU8(z['xl/worksheets/sheet6.xml']);
-    for (const h of ['Raw runs (n)', 'Raw run mean (gf, positive)', 'Raw run SD (gf, positive)', 'Raw run median (gf, positive)', 'Raw run CV', 'Processed runs (n)', 'Processed run mean (gf, positive)', 'Processed run SD (gf, positive)', 'Processed run median (gf, positive)', 'Processed run CV', 'Raw repeats (n)', 'Processed repeat mean (gf, positive)']) {
+    for (const h of ['Raw runs (n)', 'Raw run mean (gf, sign inverted)', 'Raw run SD (gf, sign inverted)', 'Raw run median (gf, sign inverted)', 'Raw run CV', 'Processed runs (n)', 'Processed run mean (gf, sign inverted)', 'Processed run SD (gf, sign inverted)', 'Processed run median (gf, sign inverted)', 'Processed run CV', 'Raw repeats (n)', 'Processed repeat mean (gf, sign inverted)']) {
       expect(stats).toContain(h);
     }
     expect(settings).toContain('Automatic run exclusion (QC classes)');
@@ -99,7 +99,7 @@ describe('Excel export', () => {
     const head = stats[hi] as string[];
     const meanCol = head.findIndex((h) => typeof h === 'string' && h.startsWith('Raw run mean'));
     const sdCol = head.findIndex((h) => typeof h === 'string' && h.startsWith('Raw run SD'));
-    expect(head[meanCol]).toContain('positive');
+    expect(head[meanCol]).toContain('sign inverted');
     const body = stats.slice(hi + 1).filter((row) => typeof row[meanCol] === 'number');
     expect(body.length).toBeGreaterThan(5);
     for (const row of body) {

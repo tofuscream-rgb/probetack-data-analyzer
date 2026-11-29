@@ -233,7 +233,7 @@ function MetricsTable({ raw, proc, s }: { raw: Metrics; proc: Metrics; s: Analys
   const rows: [string, number | null, number | null, number?][] = [
     [pos ? `Peak adhesion force (${u})` : `Minimum (${u})`, raw.min * f, proc.min * f],
     [`Peak magnitude (${u})`, raw.absPeak * fa, proc.absPeak * fa],
-    [`Mean (${u})`, pos ? Math.abs(raw.mean * f) : raw.mean * f, pos ? Math.abs(proc.mean * f) : proc.mean * f],
+    [`Mean (${u})`, raw.mean * f, proc.mean * f],
     [`SD (${u})`, raw.sd * fa, proc.sd * fa],
     ['Points', raw.n, proc.n, 0],
     [pos ? 'Time at peak (s)' : 'Time at min (s)', raw.tAtMin, proc.tAtMin],

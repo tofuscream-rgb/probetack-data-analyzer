@@ -14,7 +14,7 @@ export function axisOptions(settings: AnalysisSettings): AxisOption[] {
   const u = settings.forceUnit;
   const pos = settings.forceSign === 'positive';
   const name = pos ? 'Adhesion force' : 'Force Fz';
-  const signNote = pos ? ' Shown as positive values (magnitude), so adhesion (pulling) and compression are both positive.' : '';
+  const signNote = pos ? ' Sign inverted, so adhesion (pulling) is positive.' : '';
   const opts: AxisOption[] = [
     { id: 'force', label: `${name} (${u})`, description: `Recorded force in ${u} (1 gf = ${GF_TO_N} N).${signNote}` },
     { id: 'force_gf', label: `${name} (gf)`, description: `Recorded force in gram-force.${signNote}` },
@@ -54,27 +54,25 @@ export function axisLabel(id: string, settings: AnalysisSettings): string {
 /** Values for one axis variable. Returns null when the variable is unavailable for this cycle. */
 export function axisValues(r: CycleResult, id: string, settings: AnalysisSettings): Float64Array | null {
   const c = r.cycle;
-  // "Positive" shows every force and stress as a magnitude (no negative values); "as recorded" keeps the sign.
-  const pos = settings.forceSign === 'positive';
-  const show = (k: number) => (pos ? c.force_gf.map((v) => Math.abs(v * k)) : k === 1 ? c.force_gf : c.force_gf.map((v) => v * k));
+  const sign = settings.forceSign === 'positive' ? -1 : 1;
+  const f = (settings.forceUnit === 'N' ? GF_TO_N : 1) * sign;
   switch (id) {
     case 'force':
-      return show(settings.forceUnit === 'N' ? GF_TO_N : 1);
+      return f === 1 ? c.force_gf : c.force_gf.map((v) => v * f);
     case 'force_gf':
-      return show(1);
+      return sign === 1 ? c.force_gf : c.force_gf.map((v) => -v);
     case 'force_N':
-      return show(GF_TO_N);
+      return c.force_gf.map((v) => v * GF_TO_N * sign);
     case 'time_s':
       return c.time_s;
-    case 'z_mm':
-      return c.z_mm.length ? c.z_mm : null;
     case 'disp_mm':
       return c.z_mm.length ? displacement(c.z_mm, settings.displacementMode) : null;
     case 'stress_kPa':
     case 'stress_MPa': {
       const a = probeAreaMm2(settings);
       if (!a) return null;
-      return show((GF_TO_N / a) * (id === 'stress_kPa' ? 1000 : 1)); // N/mm² = MPa
+      const k = (GF_TO_N / a) * sign * (id === 'stress_kPa' ? 1000 : 1); // N/mm² = MPa
+      return c.force_gf.map((v) => v * k);
     }
     case 'strain': {
       const h0 = settings.probe?.thicknessMm;

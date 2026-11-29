@@ -80,8 +80,8 @@ export function SettingsPanel() {
             </select>
           </label>
           <p className="note">
-            The instrument records pulling (adhesion) as negative force. With “positive”, graphs, tables and Excel show every force and stress as a
-            positive value (its magnitude), and the peak is the highest point (▲). Only the display changes; outlier detection uses the recorded values.
+            The instrument records pulling (adhesion) as negative force. With the sign inverted, graphs, tables and Excel show adhesion as positive, and
+            the peak is the highest point (▲). Only the display changes; outlier detection uses the recorded values.
           </p>
           <label className="field">
             <span>Peak metric</span>

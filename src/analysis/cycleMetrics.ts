@@ -59,7 +59,7 @@ export function peakLabel(s: Pick<AnalysisSettings, 'peakMetric' | 'forceSign'>)
 }
 
 export const FORCE_SIGN_LABEL = {
-  positive: 'Positive (all forces as magnitudes)',
+  positive: 'Adhesion as positive force (sign inverted)',
   recorded: 'As recorded (adhesion is negative)',
 } as const;
 

@@ -8,21 +8,18 @@ export interface AxisOption {
   id: string;
   label: string;
   description: string;
-  /** Other columns of the file (e.g. Fx, Fy, Tx, Ty, Tz of a multi-axis load cell); not used by the analysis. */
-  recorded?: boolean;
 }
 
-export function axisOptions(settings: AnalysisSettings, extraColumns: string[] = []): AxisOption[] {
+export function axisOptions(settings: AnalysisSettings): AxisOption[] {
   const u = settings.forceUnit;
   const pos = settings.forceSign === 'positive';
   const name = pos ? 'Adhesion force' : 'Force Fz';
-  const signNote = pos ? ' Sign inverted, so adhesion (pulling) is positive.' : '';
+  const signNote = pos ? ' Shown as positive values (magnitude), so adhesion (pulling) and compression are both positive.' : '';
   const opts: AxisOption[] = [
     { id: 'force', label: `${name} (${u})`, description: `Recorded force in ${u} (1 gf = ${GF_TO_N} N).${signNote}` },
     { id: 'force_gf', label: `${name} (gf)`, description: `Recorded force in gram-force.${signNote}` },
     { id: 'force_N', label: `${name} (N)`, description: `Recorded force × ${GF_TO_N}.${signNote}` },
     { id: 'time_s', label: 'Time (s)', description: 'Time since the start of the movement, as recorded.' },
-    { id: 'z_mm', label: 'Position (z), mm', description: 'Absolute stage height as recorded. The same movement as the displacement, but not starting at 0 and running the other way; use the displacement to compare runs.', recorded: true },
     {
       id: 'stress_kPa',
       label: 'Nominal stress σN (kPa)',
@@ -47,26 +44,26 @@ export function axisOptions(settings: AnalysisSettings, extraColumns: string[] =
   // "Adhesion force (gf)" is listed once: the force in the unit of the analysis is the first option.
   const dup = u === 'N' ? 'force_N' : 'force_gf';
   opts.splice(opts.findIndex((o) => o.id === dup), 1);
-  for (const c of extraColumns) opts.push({ id: `extra:${c}`, label: c, description: `Column "${c}" as recorded in the file. Not used by the analysis, which uses Fz only.`, recorded: true });
   return opts;
 }
 
 export function axisLabel(id: string, settings: AnalysisSettings): string {
-  return axisOptions(settings).find((o) => o.id === id)?.label ?? id.replace(/^extra:/, '');
+  return axisOptions(settings).find((o) => o.id === id)?.label ?? id;
 }
 
 /** Values for one axis variable. Returns null when the variable is unavailable for this cycle. */
 export function axisValues(r: CycleResult, id: string, settings: AnalysisSettings): Float64Array | null {
   const c = r.cycle;
-  const sign = settings.forceSign === 'positive' ? -1 : 1;
-  const f = (settings.forceUnit === 'N' ? GF_TO_N : 1) * sign;
+  // "Positive" shows every force and stress as a magnitude (no negative values); "as recorded" keeps the sign.
+  const pos = settings.forceSign === 'positive';
+  const show = (k: number) => (pos ? c.force_gf.map((v) => Math.abs(v * k)) : k === 1 ? c.force_gf : c.force_gf.map((v) => v * k));
   switch (id) {
     case 'force':
-      return f === 1 ? c.force_gf : c.force_gf.map((v) => v * f);
+      return show(settings.forceUnit === 'N' ? GF_TO_N : 1);
     case 'force_gf':
-      return sign === 1 ? c.force_gf : c.force_gf.map((v) => -v);
+      return show(1);
     case 'force_N':
-      return c.force_gf.map((v) => v * GF_TO_N * sign);
+      return show(GF_TO_N);
     case 'time_s':
       return c.time_s;
     case 'z_mm':
@@ -77,8 +74,7 @@ export function axisValues(r: CycleResult, id: string, settings: AnalysisSetting
     case 'stress_MPa': {
       const a = probeAreaMm2(settings);
       if (!a) return null;
-      const k = (GF_TO_N / a) * sign * (id === 'stress_kPa' ? 1000 : 1); // N/mm² = MPa
-      return c.force_gf.map((v) => v * k);
+      return show((GF_TO_N / a) * (id === 'stress_kPa' ? 1000 : 1)); // N/mm² = MPa
     }
     case 'strain': {
       const h0 = settings.probe?.thicknessMm;
@@ -86,7 +82,6 @@ export function axisValues(r: CycleResult, id: string, settings: AnalysisSetting
       return displacement(c.z_mm, settings.displacementMode).map((d) => d / h0);
     }
     default:
-      if (id.startsWith('extra:')) return c.extra[id.slice(6)] ?? null;
       return null;
   }
 }

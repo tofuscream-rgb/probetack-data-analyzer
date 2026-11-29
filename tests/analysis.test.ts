@@ -434,8 +434,12 @@ describe('displacement zeroing and force sign', () => {
     const pos = derive(loaded, p);
     const r = pos.ordered.find((x) => x.raw.min < -10)!;
     const shown = axisValues(r, 'force', p.settings)!;
-    expect(shown[5]).toBeCloseTo(-r.cycle.force_gf[5], 12);
-    expect(Math.max(...shown)).toBeCloseTo(-r.raw.min, 12);
+    // Every force is shown as a magnitude: nothing negative, the adhesion peak at its recorded place.
+    expect(shown[5]).toBeCloseTo(Math.abs(r.cycle.force_gf[5]), 12);
+    expect(Math.min(...shown)).toBeGreaterThanOrEqual(0);
+    expect(shown[r.cycle.force_gf.indexOf(r.raw.min)]).toBeCloseTo(-r.raw.min, 12);
+    p.settings.probe.diameterMm = 5.5;
+    expect(Math.min(...axisValues(r, 'stress_kPa', p.settings)!)).toBeGreaterThanOrEqual(0);
     expect(displayFactor(p.settings) * r.peakRaw).toBeGreaterThan(0);
     expect(displayFactor({ forceUnit: 'N', forceSign: 'positive' })).toBeCloseTo(-GF_TO_N, 15);
     expect(peakLabel(p.settings)).toBe('Peak adhesion force');

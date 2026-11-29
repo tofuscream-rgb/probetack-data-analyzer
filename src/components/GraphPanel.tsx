@@ -40,8 +40,7 @@ export function useTackPlot() {
   const probeAxes = needsProbe(graph.x) || needsProbe(graph.y);
   const probeMissing = (graph.x === 'strain' || graph.y === 'strain' ? !(s.probe.thicknessMm > 0) : false) || ([graph.x, graph.y].some((a) => a.startsWith('stress_')) ? !(s.probe.diameterMm > 0) : false);
 
-  const extraCols = useMemo(() => [...new Set(ex.graphRuns.flatMap((r) => Object.keys(r.cycle.extra)))], [ex.graphRuns]);
-  const options = axisOptions(s, extraCols);
+  const options = axisOptions(s);
   const curves = ex.graphRuns;
   const nExcluded = curves.filter((r) => !isIncluded(r)).length;
   const isDrawn = (r: CycleResult) => !graph.hidden.includes(r.cycle.cycleId) && (isIncluded(r) || graph.showExcluded);
@@ -290,18 +289,9 @@ export function GraphPanel() {
   );
 }
 
-/** Axis variables of the graph; other recorded columns (z, Fx, Fy, Tx, …) are listed apart. */
+/** Axis variables of the graph. */
 function AxisOptionList({ options }: { options: AxisOption[] }) {
-  const item = (o: AxisOption) => (
-    <option key={o.id} value={o.id} title={o.description}>{o.label}</option>
-  );
-  const recorded = options.filter((o) => o.recorded);
-  return (
-    <>
-      {options.filter((o) => !o.recorded).map(item)}
-      {recorded.length > 0 && <optgroup label="Other columns in the file (not used by the analysis)">{recorded.map(item)}</optgroup>}
-    </>
-  );
+  return <>{options.map((o) => <option key={o.id} value={o.id} title={o.description}>{o.label}</option>)}</>;
 }
 
 /** A graph saved with the force in the analysis unit listed separately ("force_gf") shows as the force option. */

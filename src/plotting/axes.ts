@@ -8,6 +8,10 @@ export interface AxisOption {
   id: string;
   label: string;
   description: string;
+  /** Why the variable cannot be drawn with the current settings (shown greyed out), if so. */
+  unavailable?: string;
+  /** Other columns of the file (e.g. Fx, Fy, Tx, Ty, Tz of a multi-axis load cell); not used by the analysis. */
+  recorded?: boolean;
 }
 
 export function axisOptions(settings: AnalysisSettings, extraColumns: string[] = []): AxisOption[] {
@@ -22,7 +26,8 @@ export function axisOptions(settings: AnalysisSettings, extraColumns: string[] =
     {
       id: 'force_corr',
       label: `Baseline-corrected ${pos ? 'adhesion ' : ''}force (${u})`,
-      description: 'Force minus the baseline chosen in Analysis settings (unavailable when baseline correction is off).',
+      description: 'Force minus a baseline force level chosen in Settings › Analysis › Baseline (e.g. the mean force of the first 0.1 s of the pull). Only drawn when a baseline is chosen there.',
+      unavailable: settings.baselineMode === 'none' ? 'Baseline correction is off in Settings' : undefined,
     },
     { id: 'time_s', label: 'Time (s)', description: 'Time since the start of the movement, as recorded.' },
     { id: 'z_mm', label: 'Absolute Z position (mm)', description: 'Position (z) column, as recorded.' },
@@ -47,7 +52,7 @@ export function axisOptions(settings: AnalysisSettings, extraColumns: string[] =
       description: `Displacement = ${DISPLACEMENT_LABEL[settings.displacementMode]}, where z₀ is the first recorded z of each run, so every run starts at 0.`,
     },
   ];
-  for (const c of extraColumns) opts.push({ id: `extra:${c}`, label: c, description: `Recorded column "${c}".` });
+  for (const c of extraColumns) opts.push({ id: `extra:${c}`, label: c, description: `Column "${c}" as recorded in the file. Not used by the analysis, which uses Fz only.`, recorded: true });
   return opts;
 }
 

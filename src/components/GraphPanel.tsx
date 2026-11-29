@@ -3,7 +3,7 @@ import type { Data, Layout, PlotlyHTMLElement } from 'plotly.js';
 import { useApp, useGraphActions, download } from '../state/AppContext';
 import { useExperiment } from '../state/experiment';
 import { PlotlyChart, loadPlotly } from '../plotting/PlotlyChart';
-import { axisLabel, axisOptions, axisValues, needsProbe } from '../plotting/axes';
+import { axisLabel, axisOptions, axisValues, needsProbe, type AxisOption } from '../plotting/axes';
 import { ProbeFields } from './ProbeFields';
 import { lttbIndices } from '../plotting/downsample';
 import { EXPORT_SIZE, LINE, figAxis, figLayout } from '../plotting/figureStyle';
@@ -132,7 +132,7 @@ export function GraphPanel() {
   const { update, ui, setUi } = useApp();
   const openRun = useOpenRun();
   const plotEl = useRef<PlotlyHTMLElement | null>(null);
-  const { ex, graph, pos, multi, probeAxes, probeMissing, options, curves, nExcluded, colorOf, nameOf, data, layout, highlight, labels, isDrawn, drawnIds } = useTackPlot();
+  const { ex, graph, s, pos, multi, probeAxes, probeMissing, options, curves, nExcluded, colorOf, nameOf, data, layout, highlight, labels, isDrawn, drawnIds } = useTackPlot();
   const toggleHighlight = (id: string) => setGraph({ highlight: highlight === id ? null : id });
 
   const setGraph = (patch: Partial<GraphConfig>) =>
@@ -170,13 +170,13 @@ export function GraphPanel() {
         <label>
           Y
           <select value={graph.y} onChange={(e) => setGraph({ y: e.target.value })}>
-            {options.map((o) => <option key={o.id} value={o.id} title={o.description}>{o.label}</option>)}
+            <AxisOptionList options={options} />
           </select>
         </label>
         <label>
           X
           <select value={graph.x} onChange={(e) => setGraph({ x: e.target.value })}>
-            {options.map((o) => <option key={o.id} value={o.id} title={o.description}>{o.label}</option>)}
+            <AxisOptionList options={options} />
           </select>
         </label>
         <button className="link" onClick={() => setGraph({ x: graph.y, y: graph.x })} title="Swap X and Y">Swap axes</button>
@@ -225,6 +225,12 @@ export function GraphPanel() {
             {probeMissing ? ' Enter the probe diameter and gel thickness to draw the curve.' : ''}
           </span>
         </div>
+      )}
+      {[graph.x, graph.y].includes('force_corr') && s.baselineMode === 'none' && (
+        <p className="note warn axis-unavailable">
+          Nothing to draw for the baseline-corrected force: baseline correction is off (Settings › Analysis › Baseline). The Mach-1 already zeroes the force
+          before each test (Zero load / Find contact), so the plain adhesion force is normally the one to use; choose a baseline only to subtract a remaining offset.
+        </p>
       )}
       <p className="view-help">
         Drag to zoom.{' '}
@@ -279,5 +285,21 @@ export function GraphPanel() {
       />
 
     </section>
+  );
+}
+
+/** Axis variables of the graph; other recorded columns (Fx, Fy, Tx, …) are listed apart, and unavailable ones are greyed out. */
+function AxisOptionList({ options }: { options: AxisOption[] }) {
+  const item = (o: AxisOption) => (
+    <option key={o.id} value={o.id} title={o.unavailable ? `${o.unavailable}. ${o.description}` : o.description}>
+      {o.label}{o.unavailable ? ` — ${o.unavailable}` : ''}
+    </option>
+  );
+  const recorded = options.filter((o) => o.recorded);
+  return (
+    <>
+      {options.filter((o) => !o.recorded).map(item)}
+      {recorded.length > 0 && <optgroup label="Other columns in the file (not used by the analysis)">{recorded.map(item)}</optgroup>}
+    </>
   );
 }

@@ -169,13 +169,13 @@ export function GraphPanel() {
       <div className="graph-toolbar">
         <label>
           Y
-          <select value={graph.y} onChange={(e) => setGraph({ y: e.target.value })}>
+          <select value={sameAsForce(graph.y, s.forceUnit)} onChange={(e) => setGraph({ y: e.target.value })}>
             <AxisOptionList options={options} />
           </select>
         </label>
         <label>
           X
-          <select value={graph.x} onChange={(e) => setGraph({ x: e.target.value })}>
+          <select value={sameAsForce(graph.x, s.forceUnit)} onChange={(e) => setGraph({ x: e.target.value })}>
             <AxisOptionList options={options} />
           </select>
         </label>
@@ -222,14 +222,16 @@ export function GraphPanel() {
           <ProbeFields />
           <span className="view-help">
             σN = F / Amax, Amax = π (d/2)² of the flat probe · ε = Δh / h₀, Δh = displacement of each run from its start (Creton &amp; Ciccotti 2016, eq. 9).
-            {probeMissing ? ' Enter the probe diameter and gel thickness to draw the curve.' : ''}
           </span>
         </div>
       )}
-      {[graph.x, graph.y].includes('force_corr') && s.baselineMode === 'none' && (
+      {probeAxes && probeMissing && (
         <p className="note warn axis-unavailable">
-          Nothing to draw for the baseline-corrected force: baseline correction is off (Settings › Analysis › Baseline). The Mach-1 already zeroes the force
-          before each test (Zero load / Find contact), so the plain adhesion force is normally the one to use; choose a baseline only to subtract a remaining offset.
+          Nothing to draw yet:{' '}
+          {[
+            (graph.x === 'strain' || graph.y === 'strain') && !(s.probe.thicknessMm > 0) ? 'the strain ε = Δh / h₀ needs the gel thickness h₀' : null,
+            [graph.x, graph.y].some((a) => a.startsWith('stress_')) && !(s.probe.diameterMm > 0) ? 'the stress σN = F / Amax needs the probe diameter d' : null,
+          ].filter(Boolean).join(', and ') + '.'} Enter it in the field above (it is saved with the project). The force–displacement curve needs neither.
         </p>
       )}
       <p className="view-help">
@@ -288,12 +290,10 @@ export function GraphPanel() {
   );
 }
 
-/** Axis variables of the graph; other recorded columns (Fx, Fy, Tx, …) are listed apart, and unavailable ones are greyed out. */
+/** Axis variables of the graph; other recorded columns (z, Fx, Fy, Tx, …) are listed apart. */
 function AxisOptionList({ options }: { options: AxisOption[] }) {
   const item = (o: AxisOption) => (
-    <option key={o.id} value={o.id} title={o.unavailable ? `${o.unavailable}. ${o.description}` : o.description}>
-      {o.label}{o.unavailable ? ` — ${o.unavailable}` : ''}
-    </option>
+    <option key={o.id} value={o.id} title={o.description}>{o.label}</option>
   );
   const recorded = options.filter((o) => o.recorded);
   return (
@@ -303,3 +303,6 @@ function AxisOptionList({ options }: { options: AxisOption[] }) {
     </>
   );
 }
+
+/** A graph saved with the force in the analysis unit listed separately ("force_gf") shows as the force option. */
+const sameAsForce = (id: string, unit: string) => (id === (unit === 'N' ? 'force_N' : 'force_gf') ? 'force' : id);

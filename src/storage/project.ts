@@ -294,7 +294,7 @@ export function migrateState(raw: Partial<ProjectState>): ProjectState {
     runOverrides,
     disabledFiles: Array.isArray(raw.disabledFiles) ? raw.disabledFiles : [],
     excludedPoints: raw.excludedPoints ?? {},
-    graphs: Array.isArray(raw.graphs) && raw.graphs.length ? raw.graphs.map((g) => ({ ...g, showExcluded: g.showExcluded ?? true })) : d.graphs,
+    graphs: Array.isArray(raw.graphs) && raw.graphs.length ? raw.graphs.map((g) => ({ ...g, showExcluded: g.showExcluded ?? true, ...(g.x === 'force_corr' ? { x: 'force' } : {}), ...(g.y === 'force_corr' ? { y: 'force' } : {}) })) : d.graphs,
     // 'summary' was the per-condition summary tab of 1.3; it became part of Data analysis.
     mode: raw.mode === 'lapShear' || raw.mode === 'peel' ? raw.mode : 'tack',
     tackMetrics: { ...migrateTackMetrics(raw.tackMetrics), excludedRuns: {} },

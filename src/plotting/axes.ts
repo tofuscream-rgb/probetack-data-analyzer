@@ -8,8 +8,6 @@ export interface AxisOption {
   id: string;
   label: string;
   description: string;
-  /** Why the variable cannot be drawn with the current settings (shown greyed out), if so. */
-  unavailable?: string;
   /** Other columns of the file (e.g. Fx, Fy, Tx, Ty, Tz of a multi-axis load cell); not used by the analysis. */
   recorded?: boolean;
 }
@@ -23,14 +21,8 @@ export function axisOptions(settings: AnalysisSettings, extraColumns: string[] =
     { id: 'force', label: `${name} (${u})`, description: `Recorded force in ${u} (1 gf = ${GF_TO_N} N).${signNote}` },
     { id: 'force_gf', label: `${name} (gf)`, description: `Recorded force in gram-force.${signNote}` },
     { id: 'force_N', label: `${name} (N)`, description: `Recorded force × ${GF_TO_N}.${signNote}` },
-    {
-      id: 'force_corr',
-      label: `Baseline-corrected ${pos ? 'adhesion ' : ''}force (${u})`,
-      description: 'Force minus a baseline force level chosen in Settings › Analysis › Baseline (e.g. the mean force of the first 0.1 s of the pull). Only drawn when a baseline is chosen there.',
-      unavailable: settings.baselineMode === 'none' ? 'Baseline correction is off in Settings' : undefined,
-    },
     { id: 'time_s', label: 'Time (s)', description: 'Time since the start of the movement, as recorded.' },
-    { id: 'z_mm', label: 'Absolute Z position (mm)', description: 'Position (z) column, as recorded.' },
+    { id: 'z_mm', label: 'Position (z), mm', description: 'Absolute stage height as recorded. The same movement as the displacement, but not starting at 0 and running the other way; use the displacement to compare runs.', recorded: true },
     {
       id: 'stress_kPa',
       label: 'Nominal stress σN (kPa)',
@@ -52,6 +44,9 @@ export function axisOptions(settings: AnalysisSettings, extraColumns: string[] =
       description: `Displacement = ${DISPLACEMENT_LABEL[settings.displacementMode]}, where z₀ is the first recorded z of each run, so every run starts at 0.`,
     },
   ];
+  // "Adhesion force (gf)" is listed once: the force in the unit of the analysis is the first option.
+  const dup = u === 'N' ? 'force_N' : 'force_gf';
+  opts.splice(opts.findIndex((o) => o.id === dup), 1);
   for (const c of extraColumns) opts.push({ id: `extra:${c}`, label: c, description: `Column "${c}" as recorded in the file. Not used by the analysis, which uses Fz only.`, recorded: true });
   return opts;
 }
@@ -72,8 +67,6 @@ export function axisValues(r: CycleResult, id: string, settings: AnalysisSetting
       return sign === 1 ? c.force_gf : c.force_gf.map((v) => -v);
     case 'force_N':
       return c.force_gf.map((v) => v * GF_TO_N * sign);
-    case 'force_corr':
-      return r.baseline === null ? null : c.force_gf.map((v) => (v - r.baseline!) * f);
     case 'time_s':
       return c.time_s;
     case 'z_mm':

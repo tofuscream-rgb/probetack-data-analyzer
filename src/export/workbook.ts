@@ -137,8 +137,10 @@ export function buildWorkbookSheets(derived: Derived, project: ProjectState, opt
     const c = r.cycle;
     const disp = displacement(c.z_mm, s.displacementMode);
     const manual = project.excludedPoints[c.cycleId] ?? {};
+    // A file whose load cell reported Fz with the opposite sign is analysed with −Fz; here the recorded value is shown.
+    const rec = c.forceInverted ? -1 : 1;
     for (let i = 0; i < c.force_gf.length; i++) {
-      const common: CellValue[] = [c.cycleId, r.file.name, c.cycleNumber, i, num(c.time_s[i]), num(c.z_mm[i]), num(disp[i]), num(c.force_gf[i]), num(c.force_gf[i] * GF_TO_N)];
+      const common: CellValue[] = [c.cycleId, r.file.name, c.cycleNumber, i, num(c.time_s[i]), num(c.z_mm[i]), num(disp[i]), num(rec * c.force_gf[i]), num(rec * c.force_gf[i] * GF_TO_N)];
       const extras = extraCols.map((k) => num(c.extra[k]?.[i]));
       rawRows.push([...common, ...extras]);
       const cls = QC_ORDER[r.points.cls[i]];

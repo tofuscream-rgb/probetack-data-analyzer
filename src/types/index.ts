@@ -95,6 +95,11 @@ export interface Cycle {
   preTareGf?: number | null;
   /** SHA-256 of the run block's numeric rows plus its INFO Date and Time (duplicate-run detection). */
   fingerprint?: string;
+  /**
+   * True when the file's load cell reports Fz with the opposite sign (compression negative, the adhesion
+   * pull positive) and the forces of this run were multiplied by −1 to match the other files.
+   */
+  forceInverted?: boolean;
   issues: ParseIssue[];
 }
 

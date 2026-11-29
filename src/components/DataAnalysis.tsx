@@ -395,7 +395,7 @@ function PointTable({ r }: { r: CycleResult }) {
                 <td className="num">{i}</td>
                 <td className="num">{c.time_s[i]?.toFixed(3)}</td>
                 <td className="num">{c.z_mm[i]?.toFixed(5)}</td>
-                <td className="num">{c.force_gf[i]?.toFixed(3)}</td>
+                <td className="num">{((c.forceInverted ? -1 : 1) * c.force_gf[i])?.toFixed(3)}</td>
                 <td className="num">{r.points.localMedian[i].toFixed(3)}</td>
                 <td className="num">{r.points.score[i].toFixed(3)}</td>
                 <td>{r.points.cls[i] ? <><span className={`qc-dot ${QC_ORDER[r.points.cls[i]]}`} /> {QC_ORDER[r.points.cls[i]]}</> : ''}</td>

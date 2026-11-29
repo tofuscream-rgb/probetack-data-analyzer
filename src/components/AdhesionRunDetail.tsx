@@ -162,7 +162,7 @@ function SimplePointTable({ run }: { run: DetailRun }) {
                 <td className="num">{i}</td>
                 <td className="num">{c.time_s[i]?.toFixed(3)}</td>
                 <td className="num">{c.z_mm[i]?.toFixed(5)}</td>
-                <td className="num">{c.force_gf[i]?.toFixed(3)}</td>
+                <td className="num">{((c.forceInverted ? -1 : 1) * c.force_gf[i])?.toFixed(3)}</td>
                 <td className="num">{Number.isFinite(s.dispMm[i]) ? s.dispMm[i].toFixed(4) : '—'}</td>
                 <td className="num">{Number.isFinite(s.loadGf[i]) ? (s.loadGf[i] * GF_TO_N).toFixed(5) : '—'}</td>
               </tr>

@@ -465,5 +465,46 @@ export function extractCycles(file: ParsedFile): Cycle[] {
       issues,
     });
   }
+  if (forceSignReversed(file, cycles)) {
+    const msg = 'The load cell recorded Fz with the opposite sign (pressing on the gel as negative, the adhesion pull as positive), unlike the usual Mach-1 convention: Find Contact ended at a negative force and the pulls go mostly positive. Fz is multiplied by −1 for the analysis so this file matches the others; the Excel point data keep the recorded values.';
+    file.issues.push({ severity: 'warning', message: msg });
+    if (file.status === 'ok') file.status = 'warning';
+    for (const c of cycles) {
+      c.force_gf = c.force_gf.map((v) => -v);
+      if (c.holdForce_gf) c.holdForce_gf = c.holdForce_gf.map((v) => -v);
+      if (c.zeroedGf !== null && c.zeroedGf !== undefined) c.zeroedGf = -c.zeroedGf;
+      if (c.preTareGf !== null && c.preTareGf !== undefined) c.preTareGf = -c.preTareGf;
+      c.forceInverted = true;
+      c.issues.push({ severity: 'info', message: 'Fz sign inverted for the analysis (see the file message).' });
+    }
+  }
   return cycles;
+}
+
+/**
+ * Some load cells (seen with a multi-axis cell) report Fz with the opposite sign: Find Contact
+ * ("Direction: Positive", stopping once the probe presses on the gel) then ends at a negative force,
+ * and the adhesion pull of the moves goes positive. Both must hold (in most runs) before the sign
+ * is reversed; files without Find Contact are never changed.
+ */
+export function forceSignReversed(file: ParsedFile, cycles: Cycle[]): boolean {
+  const ends: number[] = [];
+  for (const b of file.blocks) {
+    if (!/^find\s*contact/i.test(b.type) || !b.data || b.data.rowCount === 0) continue;
+    if (!/positive/i.test(b.params['Direction'] ?? '')) continue;
+    const i = findColumn(b.data.columns, /^fz\b/i);
+    if (i >= 0) ends.push(b.data.values[i][b.data.rowCount - 1]);
+  }
+  const moves = cycles.filter((c) => /^move/i.test(c.operation) && c.force_gf.length > 2);
+  if (!ends.length || !moves.length) return false;
+  const sorted = [...ends].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  let up = 0;
+  for (const c of moves) {
+    let mn = Infinity;
+    let mx = -Infinity;
+    for (const v of c.force_gf) { if (v < mn) mn = v; if (v > mx) mx = v; }
+    if (mx > -mn) up++;
+  }
+  return median < 0 && up * 2 > moves.length;
 }

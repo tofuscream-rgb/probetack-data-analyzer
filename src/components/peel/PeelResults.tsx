@@ -12,6 +12,7 @@ import { CURVE_COLORS } from '../../plotting/colors';
 import { fmt } from '../common';
 import { NumberField } from '../lapShear/NumberField';
 import { TareBadge } from './TareCheck';
+import { gChangePct, tareCount, tareGroupNote, tareLabelText } from '../../analysis/tareLabels';
 import { BulkAssignBar, ObservationGlossary, useRunSelection, type SelectableRow } from '../ObservationTools';
 
 function Row({ r, color, checked, onCheck, focus, onFocus, included, onInclude }: { r: PeelRun; color: string; checked: boolean; onCheck: (on: boolean) => void; focus: boolean; onFocus: () => void; included: boolean; onInclude: (on: boolean) => void }) {
@@ -19,7 +20,7 @@ function Row({ r, color, checked, onCheck, focus, onFocus, included, onInclude }
   const x = r.result;
   const m = r.meta;
   return (
-    <tr className={`${focus ? 'focus' : ''} ${included ? '' : 'excluded'}`} onClick={onFocus}>
+    <tr className={`${focus ? 'focus' : ''} ${included ? '' : 'excluded'} ${x.tare?.valid && x.tare.needsConfirmation && !x.tare.applied ? 'tare-row-review' : ''}`} onClick={onFocus}>
       <td><input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${r.label}`} /></td>
       <td className="center"><input type="checkbox" checked={included} onChange={(e) => onInclude(e.target.checked)} aria-label={`Use ${r.label} in the average`} title="Same choice as In average in Data analysis" /></td>
       <td className="sticky-col"><span className="run-dot" style={{ background: color }} />{r.label}<div className="cond">{r.condition}</div></td>
@@ -31,10 +32,13 @@ function Row({ r, color, checked, onCheck, focus, onFocus, included, onInclude }
       <td className="num">{fmt(x.initiationPeak?.dispMm, 2)}</td>
       <td className="num">{fmt(x.initiation.gPreJm2, 2)}</td>
       <td className="num">{fmt(x.initiation.ratio, 3)}</td>
-      <td className="num" title={x.tare?.reason || undefined}>{fmt(x.tare?.residualGf, 2)}</td>
+      <td className="num" title={x.tare?.reason || undefined}>{fmt(x.tare?.offsetGf, 2)}</td>
       <td className="num">{fmt(x.tare?.residualPctPlateau, 1)}</td>
-      <td>{x.tare ? (x.tare.status === 'flagged' ? 'possible offset' : x.tare.status === 'ok' ? 'ok' : 'can’t check') : 'off'} <TareBadge t={x.tare} applied={x.tare?.applied === true} /></td>
-      <td>{x.tare?.applied ? 'yes' : 'no'}</td>
+      <td className="tare-cell"><TareBadge t={x.tare} /></td>
+      <td className="num">{fmt(x.tare?.gMeasuredJm2 ?? x.toughnessJm2, 2)}</td>
+      <td className="num">{x.tare?.applied ? fmt(x.toughnessJm2, 2) : '—'}</td>
+      <td className="num">{x.tare && tareCount(x.tare) === 'not_checked' ? <small>not checked</small> : fmt(gChangePct(x.tare, x.toughnessJm2), 1)}</td>
+      <td onClick={(e) => e.stopPropagation()}><TareToggle r={r} /></td>
       <td className="num">{fmt(x.peelRateMmS, 3)}</td>
       <td>{fmt(x.window.fromMm, 1)}–{fmt(x.window.toMm, 1)} ({x.window.n})</td>
       <td>
@@ -51,6 +55,50 @@ function Row({ r, color, checked, onCheck, focus, onFocus, included, onInclude }
       <td><NumberField compact allowEmpty min={0} value={m.fibrilZoneMm ?? null} placeholder="—" label="Fibrillated-zone length S" onCommit={(v) => setMeta([r.id], { fibrilZoneMm: v })} /></td>
       <td><NumberField compact allowEmpty min={0} value={m.maxFibrilMm ?? null} placeholder="—" label="Maximum fibril length a_f" onCommit={(v) => setMeta([r.id], { maxFibrilMm: v })} /></td>
     </tr>
+  );
+}
+
+/** Per-run tare correction in the table: a tick for full tails that pass every check, Apply/Undo for runs to review. */
+function TareToggle({ r }: { r: PeelRun }) {
+  const { setTareCorrection } = usePeel();
+  const t = r.result.tare;
+  if (!t || !t.valid) return <small className="muted">—</small>;
+  if (t.autoEligible) return <input type="checkbox" checked={t.applied} onChange={(e) => setTareCorrection([r.id], e.target.checked, true)} aria-label={`Tare correction of ${r.label}`} />;
+  return t.applied
+    ? <button className="small" onClick={() => setTareCorrection([r.id], false, true)}>Undo</button>
+    : <button className="small primary" title={t.reason} onClick={() => setTareCorrection([r.id], true, true)}>Apply correction</button>;
+}
+
+/** Tare correction per condition: counts and G as measured vs corrected (included runs). */
+function TareSummary({ runs, condOf }: { runs: PeelRun[]; condOf: (r: PeelRun) => { key: string; title: string } }) {
+  const groups = new Map<string, { title: string; runs: PeelRun[] }>();
+  for (const r of runs) {
+    const c = condOf(r);
+    groups.set(c.key, { title: c.title, runs: [...(groups.get(c.key)?.runs ?? []), r] });
+  }
+  if (!runs.some((r) => r.result.tare)) return null;
+  const mean = (a: number[]) => { const v = a.filter(Number.isFinite); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN; };
+  return (
+    <div className="table-scroll">
+      <table className="grid tare-summary">
+        <thead><tr><th>Condition</th><th>Runs</th><th>Tare correction</th><th>Mean G as measured (J/m²)</th><th>Mean G used (J/m²)</th><th>Change (%)</th></tr></thead>
+        <tbody>
+          {[...groups.values()].map((g) => {
+            const gm = mean(g.runs.map((r) => r.result.tare?.gMeasuredJm2 ?? r.result.toughnessJm2));
+            const gu = mean(g.runs.map((r) => r.result.toughnessJm2));
+            const allUnchecked = g.runs.every((r) => tareCount(r.result.tare) === 'not_checked');
+            return (
+              <tr key={g.title}>
+                <td>{g.title}</td><td className="num">{g.runs.length}</td><td>{tareGroupNote(g.runs.map((r) => r.result.tare))}</td>
+                <td className="num">{fmt(gm, 2)}</td><td className="num">{fmt(gu, 2)}</td>
+                <td className="num">{allUnchecked ? <small>all not checked</small> : fmt(((gu - gm) / gm) * 100, 1)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="note">Included runs only (<em>In average</em>). G used is G corrected where the correction is applied, otherwise G as measured. A group whose runs were all not checked has no tail after detachment to check; its G is as measured.</p>
+    </div>
   );
 }
 
@@ -87,12 +135,14 @@ export function PeelResults() {
   const base = (project.name.replace(/[^\w.-]+/g, '_') || 'peel') + '_90_peel';
   const label = (list: { value: string; label: string }[], v: string | undefined) => list.find((k) => k.value === v)?.label ?? v ?? '';
   const runCsv = () => [
-    ['Repeat (file)', 'Path', 'Condition', 'Run', 'In average', 'Gel length (mm)', 'Gel width (mm)', 'Gel thickness (mm)', 'Peel angle (°)', ...PEEL_PROPERTIES.map((p) => `${p.label} (${p.unit})`), 'Window from (mm)', 'Window to (mm)', 'Detachment (mm)', 'Detachment source', 'Failure mode', 'Debonding morphology', 'Observation', 'S (mm)', 'a_f (mm)', 'Residual after detachment (gf)', 'Residual (J/m²)', 'Residual (% of plateau)', 'Residual drift (gf)', 'Residual window from (mm)', 'Residual window to (mm)', 'Force before Zero load (gf)', 'Tare check', 'Tare corrected', 'Notes'],
+    ['Repeat (file)', 'Path', 'Condition', 'Run', 'In average', 'Gel length (mm)', 'Gel width (mm)', 'Gel thickness (mm)', 'Peel angle (°)', ...PEEL_PROPERTIES.map((p) => `${p.label} (${p.unit})`), 'Window from (mm)', 'Window to (mm)', 'Detachment (mm)', 'Detachment source', 'Failure mode', 'Debonding morphology', 'Observation', 'S (mm)', 'a_f (mm)', 'Tare offset (gf)', 'Offset (J/m²)', 'Offset (% of plateau)', 'Offset drift (gf)', 'Offset window from (mm)', 'Offset window to (mm)', 'Offset window length (mm)', 'Tare tier', 'Offset source', 'Force before Zero load (gf)', 'Tare check', 'Tare corrected', 'Confirmed by user', 'G as measured (J/m²)', 'G corrected (J/m²)', 'G change (%)', 'Notes'],
     ...ok.map((r) => [r.file.name, r.file.path, conditionTitle(analysis.get(r.id)!), r.cycle.cycleNumber, included.has(r.id) ? 'yes' : 'no', r.meta.lengthMm, r.meta.widthMm, r.meta.thicknessMm, r.meta.angleDeg,
       ...PEEL_PROPERTIES.map((p) => p.get(r.result)), r.result.window.fromMm, r.result.window.toMm, r.result.detach.dispMm, r.result.detach.source,
       label(FAILURE_MODES, r.meta.failureMode), label(PEEL_MORPHOLOGIES, r.meta.peelMorphology), r.meta.observation ?? '', r.meta.fibrilZoneMm ?? null, r.meta.maxFibrilMm ?? null,
-      r.result.tare?.residualGf ?? null, r.result.tare?.residualJm2 ?? null, r.result.tare?.residualPctPlateau ?? null, r.result.tare?.driftGf ?? null, r.result.tare?.windowFromMm ?? null, r.result.tare?.windowToMm ?? null, r.result.tare?.preTareGf ?? null,
-      r.result.tare ? (r.result.tare.status === 'flagged' ? 'possible tare offset' : r.result.tare.status === 'ok' ? 'ok' : r.result.tare.reason) : 'check off', r.result.tare?.applied ? 'yes' : 'no', r.result.warnings.join(' · ')]),
+      r.result.tare?.offsetGf ?? null, r.result.tare?.residualJm2 ?? null, r.result.tare?.residualPctPlateau ?? null, r.result.tare?.driftGf ?? null, r.result.tare?.windowFromMm ?? null, r.result.tare?.windowToMm ?? null, r.result.tare?.windowLengthMm ?? null,
+      r.result.tare?.tier ?? '', r.result.tare?.offsetSource ?? '', r.result.tare?.preTareGf ?? null,
+      tareLabelText(r.result.tare), r.result.tare?.applied ? 'yes' : 'no', r.result.tare?.applied && r.result.tare.confirmedByUser ? 'yes' : 'no',
+      r.result.tare?.gMeasuredJm2 ?? r.result.toughnessJm2, r.result.tare?.applied ? r.result.toughnessJm2 : null, gChangePct(r.result.tare, r.result.toughnessJm2), r.result.warnings.join(' · ')]),
   ];
 
   return (
@@ -109,7 +159,7 @@ export function PeelResults() {
             <thead>
               <tr>
                 <th title="Select for bulk assignment">Sel.</th><th title="Same choice as In average in Data analysis">In average</th><th className="sticky-col">Run</th><th>Width (mm)</th><th>F̄<sub>ss</sub> (N)</th><th>G<sub>peel</sub> (J/m²)</th><th>CV (%)</th>
-                <th title="Largest force for 0 ≤ travel < start of the steady-state window">F<sub>pre,max</sub> (N)</th><th>Travel at F<sub>pre,max</sub> (mm)</th><th title="Apparent initiation energy F_pre,max / w × (1 − cos θ); not a steady-state fracture energy">G<sub>pre</sub> (J/m²)</th><th title="F_pre,max / F̄ss">F<sub>pre,max</sub>/F̄<sub>ss</sub> (–)</th><th title="Mean tensile force after detachment (uncorrected trace)">Residual after detachment (gf)</th><th>Residual (% of plateau)</th><th>Tare check</th><th title="Residual subtracted from the whole trace before every result of this run">Tare corrected</th><th>Rate (mm/s)</th><th>Window mm (n)</th><th>Failure mode</th><th>Debonding morphology</th><th>Observation</th><th>S (mm)</th><th>a<sub>f</sub> (mm)</th>
+                <th title="Largest force for 0 ≤ travel < start of the steady-state window">F<sub>pre,max</sub> (N)</th><th>Travel at F<sub>pre,max</sub> (mm)</th><th title="Apparent initiation energy F_pre,max / w × (1 − cos θ); not a steady-state fracture energy">G<sub>pre</sub> (J/m²)</th><th title="F_pre,max / F̄ss">F<sub>pre,max</sub>/F̄<sub>ss</sub> (–)</th><th title="Mean tensile force in the offset window after detachment (uncorrected trace), or the pre-tare offset">Tare offset (gf)</th><th>Offset (% of plateau)</th><th>Tare check</th><th title="G_peel of the uncorrected trace">G as measured (J/m²)</th><th title="G_peel after subtracting the offset from the whole trace">G corrected (J/m²)</th><th title="(G corrected − G as measured) / G as measured">Change (%)</th><th title="Full tails that pass every check: tick. Short, drifting, large or mismatching offsets: Apply after reviewing the curve.">Tare correction</th><th>Rate (mm/s)</th><th>Window mm (n)</th><th>Failure mode</th><th>Debonding morphology</th><th>Observation</th><th>S (mm)</th><th>a<sub>f</sub> (mm)</th>
               </tr>
             </thead>
             <tbody>
@@ -127,7 +177,7 @@ export function PeelResults() {
                     onInclude={(on) => setIncluded(r.id, on)}
                   />
                 ) : (
-                  <tr key={r.id}><td /><td /><td>{r.label}</td><td colSpan={19}>{r.result.error}</td></tr>
+                  <tr key={r.id}><td /><td /><td>{r.label}</td><td colSpan={22}>{r.result.error}</td></tr>
                 ),
               )}
             </tbody>
@@ -136,8 +186,13 @@ export function PeelResults() {
         <p className="note">Excluded rows stay visible (struck through).</p>
       </Section>
       <ReviewSummaries runs={summaryRuns} props={props} first={2} />
-      <Section n={4} title="Equations and sources"><EquationList items={PEEL_EQUATIONS} title="Equations and sources: peel results" /></Section>
-      <Section n={5} title="Definitions & References: failure mode and debonding morphology"><ObservationGlossary test="peel" title="Definitions & References: failure mode and debonding morphology" hideTitle /></Section>
+      {ps.settings.tareCheck.enabled && (
+        <Section n={4} title="Tare correction by condition">
+          <TareSummary runs={ok.filter((r) => included.has(r.id))} condOf={(r) => { const a = analysis.get(r.id)!; return { key: groupKey(a), title: conditionTitle(a) }; }} />
+        </Section>
+      )}
+      <Section n={5} title="Equations and sources"><EquationList items={PEEL_EQUATIONS} title="Equations and sources: peel results" /></Section>
+      <Section n={6} title="Definitions & References: failure mode and debonding morphology"><ObservationGlossary test="peel" title="Definitions & References: failure mode and debonding morphology" hideTitle /></Section>
       <Section n={6} title="Export CSV">
         <div className="table-actions">
           <button className="small" onClick={() => saveCsv(runCsv(), `${base}_runs.csv`)}>Per-run results</button>

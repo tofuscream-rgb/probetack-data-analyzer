@@ -12,6 +12,7 @@ import { areaFromRelayout, areaLimits, integrateRange } from '../../analysis/cus
 import { GF_TO_N } from '../../types';
 import { NumberField } from '../lapShear/NumberField';
 import { GraphLabelControls, RunGraphControls, Y_OPTIONS, commonTitle, endLabelAnnotations, shortLabels, type LabelSeries, runStyle, unitText, yDigits, yFactor, type YUnit } from '../RunGraphControls';
+import { tareOverlay } from '../../analysis/tareLabels';
 
 const DISPLAY_LIMIT = 4000;
 const rgba = (hex: string, a: number) => {
@@ -71,11 +72,11 @@ export function usePeelPlot() {
       const idx = displayIndices(r, xs);
       const y = (i: number) => series.loadGf[i] * f;
       const name = (v.names[r.id]?.trim() || short[k]) + (res.tare?.applied ? ' (tare corrected)' : '') + (out ? ' (left out of the average)' : '');
-      // Highlighted run: its post-detachment residual window (shaded) and residual level of the uncorrected trace (dashed).
-      const tr = res.tare;
-      if (v.highlight === r.id && tr && Number.isFinite(tr.windowFromMm) && Number.isFinite(tr.windowToMm)) {
-        tareShapes.push({ type: 'rect', xref: 'x', yref: 'paper', x0: tr.windowFromMm, x1: tr.windowToMm, y0: 0, y1: 1, fillcolor: 'rgba(224,112,0,0.10)', line: { width: 0 }, layer: 'below', editable: false });
-        if (Number.isFinite(tr.residualGf)) tareShapes.push({ type: 'line', xref: 'x', yref: 'y', x0: tr.windowFromMm, x1: tr.windowToMm, y0: tr.residualGf * f, y1: tr.residualGf * f, line: { color: '#E07000', width: 2, dash: 'dash' }, editable: false });
+      // Highlighted run: its offset window (shaded) and offset level of the uncorrected trace (dashed).
+      const ov = v.highlight === r.id && res.tare ? tareOverlay(res.tare, res.curve) : null;
+      if (ov && Number.isFinite(ov.fromMm) && Number.isFinite(ov.toMm)) {
+        if (res.tare!.nWindow > 0) tareShapes.push({ type: 'rect', xref: 'x', yref: 'paper', x0: ov.fromMm, x1: ov.toMm, y0: 0, y1: 1, fillcolor: 'rgba(224,112,0,0.10)', line: { width: 0 }, layer: 'below', editable: false });
+        tareShapes.push({ type: 'line', xref: 'x', yref: 'y', x0: ov.fromMm, x1: ov.toMm, y0: ov.levelGf * f, y1: ov.levelGf * f, line: { color: '#E07000', width: 2, dash: 'dash' }, editable: false });
       }
       labelSeries.push({ id: r.id, name, color, x: idx.map((i) => xs[i]), y: idx.map(y) });
       // Custom area (additional tool): shaded under this curve between the dashed boundaries.

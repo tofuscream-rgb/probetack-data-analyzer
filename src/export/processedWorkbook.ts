@@ -3,6 +3,7 @@ import { bySubstrate } from '../analysis/substrates';
 import { mean, sampleSD } from '../analysis/stats';
 import { APP_VERSION, GF_TO_N, type ExperimentMode } from '../types';
 import { buildXlsx, cellRef, type CellValue, type ChartSpec, type SheetSpec } from './xlsxWriter';
+import { tareGroupText } from '../analysis/tareLabels';
 
 export type SummarySheet = 'run' | 'repeat' | 'condition' | 'gel';
 
@@ -29,9 +30,11 @@ function columnsFor(mode: ExperimentMode): { label: string; value: (row: Process
     { label: 'Travel at F_pre,max (mm)', value: (r) => r.preTravelMm ?? NaN },
     { label: 'Peak energy G_pre (J/m²)', value: (r) => r.gPreJm2 ?? NaN },
     { label: 'Peak/steady ratio F_pre,max/F̄ss (–)', value: (r) => r.preRatio ?? NaN },
-    { label: 'Post-detachment residual (gf)', value: (r) => r.tareResidualGf ?? NaN },
-    { label: 'Post-detachment residual (J/m²)', value: (r) => r.tareResidualJm2 ?? NaN },
-    { label: 'Post-detachment residual (% of plateau)', value: (r) => r.tareResidualPct ?? NaN },
+    { label: 'Peel energy as measured, before tare correction (J/m²)', value: (r) => r.tareGMeasuredJm2 ?? NaN },
+    { label: 'Peel energy change by tare correction (%)', value: (r) => r.tareChangePct ?? NaN },
+    { label: 'Tare offset (gf)', value: (r) => r.tareResidualGf ?? NaN },
+    { label: 'Tare offset (J/m²)', value: (r) => r.tareResidualJm2 ?? NaN },
+    { label: 'Tare offset (% of plateau)', value: (r) => r.tareResidualPct ?? NaN },
   ];
   return [
     ...columns,
@@ -85,15 +88,16 @@ export function processedSheets(mode: ExperimentMode, rows: ProcessedRow[], sele
   };
   const partialWork = (runs: ProcessedRow[]) => runs.some((r) => r.incomplete && Number.isFinite(r.workMJ)) ? 'Includes recorded-end work' : null;
   const isWork = (c: { label: string }) => c.label.startsWith('Measured work');
-  // 90° Peel: whether values come from tare-corrected traces, on every row, so corrected and raw values are never mixed silently.
+  // 90° Peel: how the tare correction applies, on every row, so corrected and measured values are never mixed
+  // silently: a run's labels, or per group the runs corrected / within tolerance / not checked.
   const tare = mode === 'peel';
   const tareCell = (runs: ProcessedRow[]): CellValue[] => {
     if (!tare) return [];
-    const k = runs.filter((r) => r.tareCorrected).length;
-    return [k === 0 ? 'no' : k === runs.length ? 'yes' : `mixed (${k} of ${runs.length})`];
+    if (runs.length === 1) return [`${runs[0].tareCorrected ? 'corrected' : 'not corrected'}${runs[0].tareLabel ? ` (${runs[0].tareLabel})` : ''}`];
+    return [tareGroupText(runs.map((r) => r.tareCount ?? null))];
   };
-  const tareHead = tare ? ['Tare corrected'] : [];
-  const tareW = tare ? [10] : [];
+  const tareHead = tare ? ['Tare correction'] : [];
+  const tareW = tare ? [22] : [];
 
   // Every sheet lists one metric at a time, so its values for all conditions sit together.
   if (selected.includes('run')) add('run', ['Metric', ...condHeader, 'Repeat / source file', 'Run', 'Value', 'Work endpoint', ...tareHead],

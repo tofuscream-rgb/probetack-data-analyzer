@@ -15,14 +15,15 @@ export interface PickableRun {
   /** Left out of the average in Data analysis. */
   leftOut?: boolean;
   /** 90° Peel tare check: possible offset, cannot check, or corrected. */
-  tare?: 'flagged' | 'cannotCheck' | 'corrected' | null;
+  tare?: 'flagged' | 'review' | 'cannotCheck' | 'corrected' | null;
   /** The run's tare-check reason (hover text of its badge). */
   tareNote?: string;
 }
 
 const TARE_BADGE = {
-  flagged: { cls: 'flagged', text: 'tare offset?', title: 'Possible tare offset: the force did not return to zero after detachment' },
-  cannotCheck: { cls: 'cannot', text: 'can’t check', title: 'The tare check could not be done for this run (see its details)' },
+  flagged: { cls: 'flagged', text: 'tare offset?', title: 'Possible tare offset with a full tail after detachment; can be corrected with Correct all flagged' },
+  review: { cls: 'review', text: 'offset: review', title: 'Possible tare offset that needs review before correcting (short tail, drifting, large offset or pre-tare mismatch)' },
+  cannotCheck: { cls: 'cannot', text: 'not checked', title: 'Too little data after detachment to check the tare offset (see its details)' },
   corrected: { cls: 'corrected', text: 'tare corrected', title: 'The residual force after detachment is subtracted from this run' },
 } as const;
 const TareTag = ({ k, note }: { k: PickableRun['tare']; note?: string }) => (k ? <span className={`tare-badge ${TARE_BADGE[k].cls}`} title={note || TARE_BADGE[k].title}>{TARE_BADGE[k].text}</span> : null);
@@ -73,7 +74,7 @@ export function RunPicker({ files, runs, selectedIds, setSelected, hint, nameOf,
             aria-label={`Analyse ${l.parsed.name}`}
           />
           <button className="disclose" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [l.parsed.fileId]: !isOpen }))}>
-            <span className="caret">{isOpen ? '▾' : '▸'}</span> <span className="fl-name">{l.parsed.name}{context(l) && <small className="fl-context"> {context(l)}</small>} <TareTag k={list.some((r) => r.tare === 'flagged') ? 'flagged' : list.some((r) => r.tare === 'corrected') ? 'corrected' : list.length > 0 && list.every((r) => r.tare === 'cannotCheck') ? 'cannotCheck' : null} note={list.length > 0 && list.every((r) => r.tare === 'cannotCheck') ? 'None of this file’s runs could be tare checked; open the file to see the reason for each run' : undefined} /></span>
+            <span className="caret">{isOpen ? '▾' : '▸'}</span> <span className="fl-name">{l.parsed.name}{context(l) && <small className="fl-context"> {context(l)}</small>} <TareTag k={list.some((r) => r.tare === 'review') ? 'review' : list.some((r) => r.tare === 'flagged') ? 'flagged' : list.some((r) => r.tare === 'corrected') ? 'corrected' : list.length > 0 && list.every((r) => r.tare === 'cannotCheck') ? 'cannotCheck' : null} note={list.length > 0 && list.every((r) => r.tare === 'cannotCheck') ? 'None of this file’s runs could be tare checked (too little data after detachment); open the file to see each run' : undefined} /></span>
           </button>
           <small>{n}/{ids.length} run{ids.length === 1 ? '' : 's'}</small>
           {list.length > 0 && (

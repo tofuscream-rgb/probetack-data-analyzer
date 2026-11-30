@@ -2,9 +2,9 @@
 
 export const APP_VERSION = '1.19.0';
 /** Bump whenever a calculation, scoring rule or default changes results. */
-export const ALGORITHM_VERSION = '1.3.0'; // 1.3.0: 90° peel post-detachment tare check and optional correction
+export const ALGORITHM_VERSION = '1.4.0'; // 1.3.0: 90° peel post-detachment tare check and optional correction; 1.4.0: tare tiers, secondary-peak window, large-offset and pre-tare checks
 /** 2: per-run overrides (runOverrides) replace excludedCycles; older projects are migrated on load. */
-export const PROJECT_SCHEMA_VERSION = 6; // 3: forceSign, distance displacement; 4: files kept per test, 90° peel; 6: peel tare check/correction, run fingerprints, duplicate runs
+export const PROJECT_SCHEMA_VERSION = 7; // 3: forceSign, distance displacement; 4: files kept per test, 90° peel; 6: peel tare check/correction, run fingerprints, duplicate runs; 7: tare tiers, confirmation and offset source
 export const GF_TO_N = 0.00980665;
 export const DEFAULT_CONCENTRATION_M = 2.1;
 
@@ -427,12 +427,23 @@ export interface PeelRunMeta {
 
 export interface TareCorrection {
   applied: boolean;
+  /** Offset (gf, tensile sign) at the time the correction was switched on. */
   residualGf: number;
   driftGf: number;
   preTareGf: number | null;
   windowFromMm: number;
   windowToMm: number;
+  /** Tier of the check when the correction was switched on (schema 7; older corrections count as "full"). */
+  tier?: TareTier;
+  /** Where the subtracted offset comes from. */
+  offsetSource?: TareOffsetSource;
+  /** Switched on run by run by the user (needed for short, drifting, large or mismatching offsets). */
+  confirmedByUser?: boolean;
 }
+
+/** How much flat force there is after detachment: see the Methods panel. */
+export type TareTier = 'full' | 'short' | 'not_checked' | 'drifting';
+export type TareOffsetSource = 'post-detach' | 'pre-tare' | 'none';
 
 /** Post-detachment tare check of 90° peel runs (see the Methods panel). */
 export interface TareCheckSettings {
@@ -443,8 +454,16 @@ export interface TareCheckSettings {
   windowOffsetMm: number;
   /** A residual window shorter than this (mm) cannot be checked. */
   minWindowMm: number;
-  /** |mean(second half) − mean(first half)| above this (gf) = force still drifting: cannot check. */
+  /** |mean(second half) − mean(first half)| above this (gf) = force still drifting (tier "drifting"). */
   maxDriftGf: number;
+  /** A window at least this long (mm) but shorter than minWindowMm is a "short" tail: corrected only when confirmed. */
+  shortWindowMm: number;
+  /** A small secondary peak within this distance (mm) after detachment moves the window start past it. */
+  secondaryPeakSearchMm: number;
+  /** |offset| above this fraction of the plateau force is never corrected without review. */
+  largeOffsetFraction: number;
+  /** Runs without a usable tail may be corrected with the force tared out before Zero load (off until validated). */
+  allowPreTareOffset: boolean;
 }
 
 export interface PeelSettings {

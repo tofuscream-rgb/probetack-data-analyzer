@@ -56,11 +56,28 @@ describe('processed adhesion report', () => {
     expect(processedSheets('lapShear', [r('a', 10)], ['condition'])[0].rows.some((x) => x[0] === 'Steady-state force CV (%)')).toBe(false);
   });
 
+  it('90° Peel: G as measured next to G corrected, and per group the tare counts; a group never checked says so', () => {
+    const r = (id: string, extra: object) => ({ ...row(id, 1, 10), ...extra });
+    const sheets = processedSheets('peel', [
+      r('a', { tareCorrected: true, tareCount: 'corrected', tareGMeasuredJm2: 12, tareChangePct: -16.7, tareLabel: 'Offset: full tail, corrected' }),
+      r('b', { tareCount: 'within', tareGMeasuredJm2: 10, tareChangePct: 0, tareLabel: 'Offset: full tail, within tolerance' }),
+    ], ['condition']);
+    const head = sheets[0].rows[0];
+    expect(head).toContain('Tare correction');
+    const change = sheets[0].rows.find((x) => x[0] === 'Peel energy change by tare correction (%)')!;
+    expect(change[head.indexOf('Tare correction')]).toBe('1 corrected · 1 within tolerance · 0 not checked');
+    expect(sheets[0].rows.some((x) => x[0] === 'Peel energy as measured, before tare correction (J/m²)')).toBe(true);
+    const never = processedSheets('peel', [r('c', { tareCount: 'not_checked', tareChangePct: NaN }), r('d', { tareCount: 'not_checked', tareChangePct: NaN })], ['condition'])[0];
+    const row2 = never.rows.find((x) => x[0] === 'Peel energy change by tare correction (%)')!;
+    expect(String(row2[never.rows[0].indexOf('Tare correction')])).toMatch(/^all runs not checked/);
+    expect(row2.includes(0)).toBe(false); // no 0 % change for a group that was never checked
+  });
+
   it('Compare Gels draws bars even with one dwell time and gels that differ by concentration', () => {
     const at = (cr: string, conc: string, substrate: string) => ({ ...row(`${cr}${conc}${substrate}`, 1, 10), cond: { ...row('x', 1, 1).cond, chargeRatio: cr, concentration: conc, substrate, hold: '—' } });
     const [sheet] = processedSheets('peel', [at('0.25', '2.5', 'glass'), at('0.25', '2.98', 'glass'), at('0.25', '2.5', 'PET')], ['gel']);
     const bars = sheet.charts!.filter((c) => c.type === 'bar');
-    expect(bars).toHaveLength(11); // the metrics not in gf: CV, the four initiation metrics and the residual in J/m² and % of plateau
+    expect(bars).toHaveLength(13); // the metrics not in gf: CV, the four initiation metrics, G as measured, its change by the tare correction, and the offset in J/m² and % of plateau
     expect(bars.map((c) => c.title)).toContain('Steady-state force CV (%): each gel, substrates side by side');
     expect(bars.map((c) => c.title)).toContain('Peak energy G_pre (J/m²): each gel, substrates side by side');
     expect(bars[0].series.map((x) => x.name)).toEqual(['PET', 'glass']);

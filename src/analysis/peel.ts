@@ -18,6 +18,7 @@
  * baseline, peak, envelope integration, end-of-peeling detection) is shared with
  * the lap-shear analysis. Raw data are never modified; nothing throws.
  */
+import type { TareOffsetSource, TareTier } from '../types';
 import type { Cycle, LapShearSettings, PeelRunMeta, PeelSettings } from '../types';
 import { GF_TO_N } from '../types';
 import { analyzeLapShear, describe, type LapShearResult, type RunInput } from './lapShear';
@@ -81,10 +82,34 @@ export interface TareResult {
   expectedGf: number | null;
   /** |expected − measured| > threshold. */
   mismatch: boolean;
-  /** The residual can be subtracted (status ok or flagged). */
+  /** An offset can be subtracted (from after detachment, or before Zero load when that is allowed). */
   valid: boolean;
   /** The correction is applied to this result. */
   applied: boolean;
+  /** How much flat force there is after detachment (window length and drift). */
+  tier: TareTier;
+  /** Length of the offset window (mm); 0 when there is no data after detachment. */
+  windowLengthMm: number;
+  /** A small secondary peak within secondaryPeakSearchMm after detachment; the window starts once it has decayed. */
+  secondaryPeak: { dispMm: number; forceGf: number } | null;
+  /** |offset| ≤ thresholdGf: kept as information, never subtracted. */
+  withinTolerance: boolean;
+  /** |offset| > largeOffsetFraction × plateau force: never corrected without review. */
+  largeOffset: boolean;
+  /** Agreement of the offset with the force tared out before Zero load (null when there is no pre-tare). */
+  preTareCheck: 'match' | 'mismatch' | null;
+  /** Where the offset that would be subtracted comes from. */
+  offsetSource: TareOffsetSource;
+  /** The offset that is (or would be) subtracted (gf, tensile sign). */
+  offsetGf: number;
+  /** Correctable by "Correct all flagged": full tier, outside tolerance, not large, no pre-tare mismatch. */
+  autoEligible: boolean;
+  /** Correctable only after the user confirms it run by run (short, drifting, large offset, pre-tare mismatch or pre-tare offset). */
+  needsConfirmation: boolean;
+  /** The correction was switched on run by run by the user. */
+  confirmedByUser: boolean;
+  /** G_peel of the uncorrected trace (J/m²), whatever the correction. */
+  gMeasuredJm2: number;
 }
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -103,30 +128,45 @@ function curveSettings(s: PeelSettings): LapShearSettings {
 
 /**
  * Peel analysis with the post-detachment tare check. The check always looks at the uncorrected
- * trace; when the run's tare correction is on and the residual is valid, the residual is subtracted
- * from the whole tensile-force trace and every result (plateau, G_peel, CV, work, …) is recomputed.
+ * trace. The offset is subtracted from the whole tensile-force trace (and every result — plateau,
+ * G_peel, CV, work, … — recomputed) when the run's correction is on and the run is eligible: either
+ * for the batch correction (full tail that passes every check) or confirmed by the user run by run.
  */
 export function analyzePeel(run: RunInput & { preTareGf?: number | null }, meta: PeelRunMeta, s: PeelSettings): PeelResult {
   const raw = analyzePeelCore(run, meta, s);
   const tc = s.tareCheck;
   if (!tc?.enabled || !raw.ok) return raw;
   const tare = checkTare(raw, run.preTareGf ?? null, tc);
-  if (!(meta.tareCorrection?.applied && tare.valid)) return { ...raw, tare };
+  const tcm = meta.tareCorrection;
+  const confirmed = tcm?.confirmedByUser === true;
+  const apply = tcm?.applied === true && tare.valid && (tare.autoEligible || (tare.needsConfirmation && confirmed));
+  if (!apply) return { ...raw, tare: { ...tare, confirmedByUser: confirmed && tcm?.applied === true } };
   // F_tensile' = F_tensile − r, and F_tensile = sign × Fz, so Fz' = Fz − sign × r.
   const sign = raw.curve.loadingSign;
-  const force = Float64Array.from(run.force_gf, (v) => v - sign * tare.residualGf);
+  const force = Float64Array.from(run.force_gf, (v) => v - sign * tare.offsetGf);
   const corrected = analyzePeelCore({ ...run, force_gf: force }, meta, { ...s, direction: sign < 0 ? 'negative' : 'positive' });
+  const what = tare.offsetSource === 'pre-tare' ? 'force tared out before Zero load' : 'offset after detachment';
   return {
     ...corrected,
-    warnings: [...corrected.warnings, `Tare corrected: ${tare.residualGf.toFixed(2)} gf subtracted from the whole tensile force trace.`],
-    tare: { ...tare, applied: true },
+    warnings: [...corrected.warnings, `Tare corrected (${what}): ${tare.offsetGf.toFixed(2)} gf subtracted from the whole tensile force trace.`],
+    tare: { ...tare, applied: true, confirmedByUser: confirmed },
   };
 }
 
+const meanOf = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+
 /**
- * Residual force after detachment. Window: from detachment + offset to the end of stage travel.
- * Detachment is the detected (or typed) one; when none was found — a constant offset can keep the
- * force above the detection threshold — it is where the force settles for good at the end.
+ * Tare offset after detachment.
+ *  1. Detachment: the detected (or typed) one; when none was found — a constant offset can keep the
+ *     force above the detection threshold — where the force settles for good at the end.
+ *  2. Window: from detachment + windowOffsetMm to the end of travel; when a small secondary peak (loose
+ *     strip, last fibril) lies within secondaryPeakSearchMm after detachment, from the first point after
+ *     it that is within thresholdGf of the later level.
+ *  3. Tier: "not_checked" (window < shortWindowMm or no data), "short" (< minWindowMm), "drifting"
+ *     (|drift| > maxDriftGf), else "full".
+ *  4. Guards: within tolerance (|offset| ≤ thresholdGf, never subtracted), large offset (> fraction of
+ *     the plateau: review), pre-tare match or mismatch (a mismatch blocks the batch correction).
+ *  5. With allowPreTareOffset, an unchecked run with a pre-tare reading may use it as the offset.
  */
 export function checkTare(r: PeelResult, preTareGf: number | null, tc: PeelSettings['tareCheck']): TareResult {
   const { dispMm, loadGf } = r.curve.series;
@@ -137,53 +177,133 @@ export function checkTare(r: PeelResult, preTareGf: number | null, tc: PeelSetti
   for (const i of valid) maxDisp = Math.max(maxDisp, dispMm[i]);
   const w = r.dims.widthMm;
   const factor = 1 - Math.cos(rad(r.dims.angleDeg));
+  const toJm2 = (gf: number) => ((gf * GF_TO_N) / w) * 1000 * factor;
+  const plateauGf = r.plateau.meanGf;
   const expectedGf = preTareGf !== null ? -r.curve.loadingSign * preTareGf : null;
+  const shortMm = tc.shortWindowMm ?? 1;
+  const largeFrac = tc.largeOffsetFraction ?? 0.5;
   const base: TareResult = {
     status: 'cannotCheck', reason: '', residualGf: NaN, residualJm2: NaN, residualPctPlateau: NaN, driftGf: NaN,
     windowFromMm: NaN, windowToMm: NaN, nWindow: 0, detachFrom: 'none', detachMm: null, preTareGf, expectedGf, mismatch: false, valid: false, applied: false,
+    tier: 'not_checked', windowLengthMm: 0, secondaryPeak: null, withinTolerance: false, largeOffset: false, preTareCheck: null,
+    offsetSource: 'none', offsetGf: NaN, autoEligible: false, needsConfirmation: false, confirmedByUser: false, gMeasuredJm2: r.toughnessJm2,
   };
-  if (ip < 0 || valid.length < 3) return { ...base, reason: 'Cannot check: no peak or too few points.' };
+  // Runs without a usable tail: optionally corrected with the pre-tare reading (confirmation needed).
+  const unchecked = (t: TareResult): TareResult => {
+    if (!tc.allowPreTareOffset || expectedGf === null) return t;
+    const large = Number.isFinite(plateauGf) && Math.abs(expectedGf) > largeFrac * Math.abs(plateauGf);
+    const within = Math.abs(expectedGf) <= tc.thresholdGf;
+    return {
+      ...t, offsetSource: 'pre-tare', offsetGf: expectedGf, withinTolerance: within, largeOffset: large,
+      valid: !within, needsConfirmation: !within, status: within ? 'ok' : 'flagged',
+      reason: within ? 'Offset from the pre-tare reading is within tolerance.' : `${t.reason} Offset from the force tared out before Zero load can be used.`,
+    };
+  };
+  if (ip < 0 || valid.length < 3) return unchecked({ ...base, reason: 'Cannot check: no peak or too few points.' });
+
+  const searchMm = tc.secondaryPeakSearchMm ?? 2;
+  /**
+   * Walk back from index k (into `valid`) over points within ±band of the tail level, and over short
+   * bumps above it (secondary peaks) that settle back to the level within searchMm; the plateau itself
+   * never returns to the level that close, so the walk stops at the end of the final drop.
+   */
+  const settleBack = (start: number, level: number, band: number, walkFlat: boolean): number => {
+    const flat = (k: number) => Math.abs(loadGf[valid[k]] - level) <= band;
+    let k = start;
+    for (;;) {
+      if (walkFlat) while (k > 0 && flat(k - 1) && valid[k - 1] > ip) k--;
+      let m = k - 1;
+      while (m > 0 && !flat(m) && loadGf[valid[m]] > level && dispMm[valid[k]] - dispMm[valid[m]] <= searchMm) m--;
+      if (m > 0 && m < k - 1 && flat(m) && valid[m] > ip) { k = m; walkFlat = true; continue; }
+      return k;
+    }
+  };
 
   let detachMm: number | null = r.detach.dispMm;
   let detachFrom: TareResult['detachFrom'] = detachMm !== null ? 'detected' : 'none';
-  if (detachMm === null) {
+  if (detachMm !== null) {
+    // The detector needs many consecutive low points, so a secondary peak can push it past the bump;
+    // step back to the end of the final drop (only over bumps that settle back to the tail level).
+    const k0 = valid.findIndex((i) => dispMm[i] >= detachMm!);
+    const tailVals = valid.slice(k0).map((i) => loadGf[i]);
+    if (k0 > 0 && tailVals.length >= 2) {
+      const k = settleBack(k0, median(tailVals.slice(Math.floor(tailVals.length / 2))), tc.thresholdGf, false);
+      if (k < k0) detachMm = dispMm[valid[k]];
+    }
+  } else {
     // Settled level: median over the last minimum-window length of travel; detachment = start of the
     // final stretch within ±band of it (band: twice the threshold, or 5% of the peak height).
     const tail = valid.filter((i) => dispMm[i] >= maxDisp - Math.max(tc.minWindowMm, 0.5)).map((i) => loadGf[i]);
     const level = median(tail);
     const band = Math.max(2 * tc.thresholdGf, 0.05 * Math.abs(r.curve.peak!.forceGf - level));
-    let k = valid.length - 1;
-    while (k > 0 && Math.abs(loadGf[valid[k - 1]] - level) <= band) k--;
+    const k = settleBack(valid.length - 1, level, band, true);
     if (valid[k] > ip) { detachMm = dispMm[valid[k]]; detachFrom = 'settled'; }
   }
-  if (detachMm === null) return { ...base, reason: 'Cannot check: no detachment found.' };
-  const from = detachMm + tc.windowOffsetMm;
+  if (detachMm === null) return unchecked({ ...base, reason: 'Not checked: no detachment found.' });
+
+  // ---- window start: after a small secondary peak, else detachment + offset -------------------
+  const after = valid.filter((i) => dispMm[i] > detachMm!);
+  const searchTo = detachMm + searchMm;
+  const inSearch = after.filter((i) => dispMm[i] <= searchTo);
+  let from = detachMm + tc.windowOffsetMm;
+  let secondaryPeak: TareResult['secondaryPeak'] = null;
+  if (inSearch.length >= 3) {
+    let j = inSearch[0];
+    for (const i of inSearch) if (loadGf[i] > loadGf[j]) j = i;
+    // A bump still rising at the end of the search range: follow it to its top.
+    for (let k = after.indexOf(j) + 1; k < after.length && loadGf[after[k]] > loadGf[j]; k++) j = after[k];
+    const later = after.filter((i) => i > j);
+    if (later.length >= 2) {
+      // Later level: median of the second half of the points after the bump.
+      const level = median(later.slice(Math.floor(later.length / 2)).map((i) => loadGf[i]));
+      // A bump: a dip of more than the threshold before it, and above the later level by more than the threshold.
+      const dip = Math.min(...inSearch.filter((i) => i < j).map((i) => loadGf[i]));
+      if (loadGf[j] - level > tc.thresholdGf && Number.isFinite(dip) && loadGf[j] - dip > tc.thresholdGf) {
+        const decayed = later.find((i) => Math.abs(loadGf[i] - level) <= tc.thresholdGf);
+        secondaryPeak = { dispMm: dispMm[j], forceGf: loadGf[j] };
+        from = decayed !== undefined ? dispMm[decayed] : maxDisp;
+      }
+    }
+  }
   const to = maxDisp;
   const win = valid.filter((i) => dispMm[i] >= from && dispMm[i] <= to);
-  const placed = { ...base, windowFromMm: from, windowToMm: to, nWindow: win.length, detachFrom, detachMm };
-  if (!(to - from >= tc.minWindowMm) || win.length < 4) return { ...placed, reason: 'Cannot check: stage stopped at detachment.' };
+  const lengthMm = win.length ? Math.max(0, to - from) : 0;
+  const placed: TareResult = { ...base, windowFromMm: from, windowToMm: to, nWindow: win.length, windowLengthMm: lengthMm, detachFrom, detachMm, secondaryPeak };
+  if (!(lengthMm >= shortMm) || win.length < 4) {
+    return unchecked({ ...placed, reason: win.length ? `Not checked: only ${lengthMm.toFixed(2)} mm of data after detachment (at least ${shortMm} mm needed).` : 'Not checked: no data after detachment (the stage stopped at detachment).' });
+  }
 
   const vals = win.map((i) => loadGf[i]);
-  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
-  const residualGf = mean(vals);
+  const offsetGf = meanOf(vals);
   const half = Math.floor(vals.length / 2);
-  const driftGf = mean(vals.slice(half)) - mean(vals.slice(0, half));
-  const measured = {
+  const driftGf = meanOf(vals.slice(half)) - meanOf(vals.slice(0, half));
+  const tier: TareTier = lengthMm < tc.minWindowMm ? 'short' : Math.abs(driftGf) > tc.maxDriftGf ? 'drifting' : 'full';
+  const withinTolerance = Math.abs(offsetGf) <= tc.thresholdGf;
+  // Large offset, or (without a detected detachment) a level close to the peel force: the strip may still be attached.
+  const largeOffset = Number.isFinite(plateauGf) && Math.abs(offsetGf) > largeFrac * Math.abs(plateauGf);
+  const preTareCheck = expectedGf === null ? null : Math.abs(expectedGf - offsetGf) <= tc.thresholdGf ? 'match' : 'mismatch';
+  const autoEligible = !withinTolerance && tier === 'full' && !largeOffset && preTareCheck !== 'mismatch';
+  const needsConfirmation = !withinTolerance && !autoEligible;
+  const reasons = [
+    tier === 'short' ? `short tail (${lengthMm.toFixed(2)} mm)` : null,
+    tier === 'drifting' ? `force drifting by ${driftGf.toFixed(2)} gf` : null,
+    largeOffset ? `large offset (${((offsetGf / plateauGf) * 100).toFixed(0)} % of the plateau${detachFrom === 'settled' ? '; the strip may not have detached' : ''})` : null,
+    preTareCheck === 'mismatch' ? `pre-tare mismatch (expected ${expectedGf!.toFixed(2)} gf)` : null,
+  ].filter(Boolean);
+  return {
     ...placed,
-    residualGf,
+    residualGf: offsetGf,
     driftGf,
-    residualJm2: ((residualGf * GF_TO_N) / w) * 1000 * factor,
-    residualPctPlateau: (residualGf / r.plateau.meanGf) * 100,
-    mismatch: expectedGf !== null && Math.abs(expectedGf - residualGf) > tc.thresholdGf,
+    residualJm2: toJm2(offsetGf),
+    residualPctPlateau: (offsetGf / plateauGf) * 100,
+    mismatch: preTareCheck === 'mismatch',
+    tier, withinTolerance, largeOffset, preTareCheck,
+    offsetSource: 'post-detach', offsetGf,
+    autoEligible, needsConfirmation,
+    valid: !withinTolerance,
+    status: withinTolerance ? 'ok' : 'flagged',
+    reason: withinTolerance ? 'Within tolerance' : needsConfirmation ? `Possible tare offset; review before correcting: ${reasons.join(', ')}.` : 'Possible tare offset',
   };
-  if (Math.abs(driftGf) > tc.maxDriftGf) return { ...measured, reason: 'Cannot check: force still drifting.' };
-  // Without a detected detachment, a level close to the peel force means the strip may still be
-  // attached at the end: not a tare offset, and subtracting it would remove the peel force itself.
-  if (detachFrom === 'settled' && Math.abs(measured.residualPctPlateau) > 50) {
-    return { ...measured, reason: 'Cannot check: no clear detachment (the force at the end is more than half the peel force).' };
-  }
-  const flagged = Math.abs(residualGf) > tc.thresholdGf;
-  return { ...measured, status: flagged ? 'flagged' : 'ok', reason: flagged ? 'Possible tare offset' : '', valid: true };
 }
 
 function analyzePeelCore(run: RunInput, meta: PeelRunMeta, s: PeelSettings): PeelResult {
@@ -353,7 +473,7 @@ export const PEEL_EQUATIONS: { title: string; tex?: string; text: string; refs: 
   {
     title: 'Post-detachment tare check and correction',
     tex: String.raw`F_{\text{res}} = \frac{1}{n}\sum_{i \in [\delta_{\text{det}} + \Delta,\ \delta_{\text{end}}]} F_i,\qquad G_{\text{corrected}} = G_{\text{raw}} - \frac{F_{\text{res}}\,(\text{gf}\rightarrow\text{N})}{w}\,(1-\cos\theta)`,
-    text: 'The clamp is tightened before the test and presses on the single-axis load cell; Zero load tares this force out of the reading, but it is still there. Once peeling starts it is replaced by the strip tension, and after detachment it is released, so the reading settles at about minus the tared value instead of 0. F_res = mean tensile force from the detachment point + Δ (default 1.5 mm) to the end of stage travel (in gf; the window must be at least 2 mm long, and the force must not drift by more than 2 gf between its two halves). |F_res| > 2 gf flags a possible tare offset. When a stationary block (e.g. a Wait) precedes Zero load, the expected residual is minus its mean Fz (tensile sign) and is shown for comparison. If detachment was not detected, the start of the final settled stretch is used, and a level above half the peel force is not treated as an offset. The correction (only by choice, run by run) subtracts F_res from the whole tensile-force trace before every calculation, so at 90° G_peel falls by F_res × 0.00980665 / w; the residual and whether a run is corrected are listed in every table and export.',
+    text: 'The clamp is tightened before the test and presses on the single-axis load cell; Zero load tares this force out of the reading, but it is still there. Once peeling starts it is replaced by the strip tension, and after detachment it is released, so the reading settles at about minus the tared value instead of 0. Detachment is the automatic detachment point (end of the final drop; if a constant offset hides it, the start of the final settled stretch). F_res = mean tensile force in the window from detachment + Δ (default 1.5 mm) to the end of travel; if a small secondary peak (loose strip or last fibril) lies within 2 mm after detachment, the window starts at the first point after it within the tolerance of the later level. Tier: full tail (window ≥ 2 mm and drift ≤ 2 gf between its halves), short tail (1–2 mm), drifting (long enough, drift > 2 gf) or not checked (< 1 mm or no data after detachment). |F_res| ≤ 2 gf is within tolerance and never subtracted. Only full tails outside the tolerance, with |F_res| ≤ 50 % of the plateau force and no pre-tare mismatch, can be corrected in one step (Correct all flagged); short, drifting, large and mismatching offsets need Apply correction run by run. When a stationary block (e.g. a Wait) precedes Zero load, the expected offset is minus its mean Fz (tensile sign); within 2 gf of F_res is a pre-tare match, otherwise a mismatch. Optionally (off by default) a run without a usable tail can be corrected with that expected offset. The correction subtracts the offset from the whole tensile-force trace before every calculation, so at 90° G_peel falls by F_res × 0.00980665 / w; G as measured and corrected, the tier, the offset source and whether the user confirmed it are listed in every table and export.',
     refs: [],
     note: 'instrument check defined by this analyzer (no literature source); 1 gf = 0.00980665 N.',
   },

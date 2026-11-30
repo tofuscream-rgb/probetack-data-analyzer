@@ -1,6 +1,7 @@
 import type { PeelRun } from '../state/peel';
 import type { LapShearRun } from '../state/lapShear';
 import type { RunCondition } from './runCompare';
+import { gChangePct, tareCount, tareLabelText, type TareCount } from './tareLabels';
 
 export interface AnalysisRow {
   id: string;
@@ -28,6 +29,11 @@ export interface AnalysisRow {
   tareResidualJm2?: number;
   tareResidualPct?: number;
   tareCorrected?: boolean;
+  /** G_peel of the uncorrected trace, the change by the correction (%; NaN = not checked), the run's labels and its group count. */
+  tareGMeasuredJm2?: number;
+  tareChangePct?: number;
+  tareLabel?: string;
+  tareCount?: TareCount | null;
 }
 
 export const groupKey = ({ cond: c, gel }: AnalysisRow) => JSON.stringify([
@@ -71,7 +77,7 @@ export function includedRuns(rows: AnalysisRow[], inclusion: Record<string, bool
 export function lapShearAnalysisRow(r: LapShearRun, gel: string | null): AnalysisRow {
   return {
     id: r.id, fileId: r.file.fileId, path: r.file.path, name: r.file.name, number: r.cycle.cycleNumber,
-    cond: r.cond.hold === '—' && r.cycle.holdTimeS !== null ? { ...r.cond, hold: String(r.cycle.holdTimeS) } : r.cond,
+    cond: r.cond, // no dwell for lap shear and 90° peel: a Wait before the run is a pause, not a dwell
     gel,
     primary: r.result.peak?.forceN ?? NaN,
     peakN: r.result.peak?.forceN ?? NaN,
@@ -85,7 +91,7 @@ export function lapShearAnalysisRow(r: LapShearRun, gel: string | null): Analysi
 export function peelAnalysisRow(r: PeelRun, gel: string | null): AnalysisRow {
   return {
     id: r.id, fileId: r.file.fileId, path: r.file.path, name: r.file.name, number: r.cycle.cycleNumber,
-    cond: r.cond.hold === '—' && r.cycle.holdTimeS !== null ? { ...r.cond, hold: String(r.cycle.holdTimeS) } : r.cond,
+    cond: r.cond, // no dwell for lap shear and 90° peel: a Wait before the run is a pause, not a dwell
     gel,
     primary: r.result.plateau.meanN,
     peakN: r.result.peak?.forceN ?? NaN,
@@ -96,11 +102,15 @@ export function peelAnalysisRow(r: PeelRun, gel: string | null): AnalysisRow {
     preTravelMm: r.result.initiationPeak?.dispMm ?? NaN,
     gPreJm2: r.result.initiation.gPreJm2,
     preRatio: r.result.initiation.ratio,
-    tareResidualGf: r.result.tare?.residualGf ?? NaN,
+    tareResidualGf: r.result.tare?.offsetGf ?? NaN,
     tareResidualJm2: r.result.tare?.residualJm2 ?? NaN,
     tareResidualPct: r.result.tare?.residualPctPlateau ?? NaN,
     tareCorrected: r.result.tare?.applied === true,
+    tareGMeasuredJm2: r.result.tare?.gMeasuredJm2 ?? r.result.toughnessJm2,
+    tareChangePct: gChangePct(r.result.tare, r.result.toughnessJm2),
+    tareLabel: tareLabelText(r.result.tare),
+    tareCount: tareCount(r.result.tare),
     incomplete: r.result.ok && r.result.work.toDetachMJ === null,
-    note: [r.result.error, ...r.result.warnings, r.result.tare?.status === 'flagged' && !r.result.tare.applied ? `Possible tare offset: ${r.result.tare.residualGf.toFixed(2)} gf after detachment` : ''].filter(Boolean).join(' · '),
+    note: [r.result.error, ...r.result.warnings, r.result.tare?.valid && !r.result.tare.applied ? `Tare offset not corrected: ${r.result.tare.offsetGf.toFixed(2)} gf (${tareLabelText(r.result.tare)})` : ''].filter(Boolean).join(' · '),
   };
 }

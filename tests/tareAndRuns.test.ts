@@ -67,17 +67,20 @@ describe('90° peel: post-detachment tare check', () => {
   it('cannot check a run whose stage stops 0.5 mm after detachment, and cannot correct it', () => {
     const r = analyzePeel(peelRun(20, 51.5), meta(), settings());
     expect(r.tare!.status).toBe('cannotCheck');
-    expect(r.tare!.reason).toBe('Cannot check: stage stopped at detachment.');
+    expect(r.tare!.tier).toBe('not_checked');
+    expect(r.tare!.reason).toMatch(/^Not checked: (only .* mm of data|no data) after detachment/);
     expect(r.tare!.valid).toBe(false);
     const tried = analyzePeel(peelRun(20, 51.5), meta({ tareCorrection: { applied: true, residualGf: 20, driftGf: 0, preTareGf: null, windowFromMm: 52, windowToMm: 51.5 } }), settings());
     expect(tried.tare!.applied).toBe(false);
     expect(tried.toughnessJm2).toBe(r.toughnessJm2);
   });
 
-  it('marks a force still drifting after detachment as "Cannot check"', () => {
+  it('marks a force still drifting after detachment as tier "drifting"', () => {
     const run = peelRun(0);
     const f = run.force_gf.map((v, i) => (i * 0.1 > 51 ? v - (i * 0.1 - 51) * 2 : v)); // +2 gf per mm after detachment
-    expect(analyzePeel({ ...run, force_gf: f }, meta(), settings()).tare!.reason).toBe('Cannot check: force still drifting.');
+    const t = analyzePeel({ ...run, force_gf: f }, meta(), settings()).tare!;
+    expect(t.tier).toBe('drifting');
+    expect(t.autoEligible).toBe(false);
   });
 
   it('compares the residual with minus the force tared out at Zero load', () => {
@@ -93,7 +96,7 @@ describe('90° peel: post-detachment tare check', () => {
   it('older projects load with the correction off; the setting gets its defaults', () => {
     const s = migrateState({ schemaVersion: 5, peel: { runs: { 'f#c1': { widthMm: 10 } } } } as never);
     expect(s.peel.runs['f#c1'].tareCorrection).toBeUndefined();
-    expect(s.peel.settings.tareCheck).toEqual({ enabled: true, thresholdGf: 2, windowOffsetMm: 1.5, minWindowMm: 2, maxDriftGf: 2 });
+    expect(s.peel.settings.tareCheck).toEqual({ enabled: true, thresholdGf: 2, windowOffsetMm: 1.5, minWindowMm: 2, maxDriftGf: 2, shortWindowMm: 1, secondaryPeakSearchMm: 2, largeOffsetFraction: 0.5, allowPreTareOffset: false });
     const kept = migrateState({ peel: { runs: { 'f#c1': { tareCorrection: { applied: true, residualGf: 22.4, driftGf: 0.1, preTareGf: 22.9, windowFromMm: 55, windowToMm: 60 } } } } } as never);
     expect(kept.peel.runs['f#c1'].tareCorrection!.applied).toBe(true);
   });

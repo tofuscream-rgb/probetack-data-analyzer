@@ -201,9 +201,15 @@ export function migratePeel(raw: Partial<PeelState> | undefined): PeelState {
 
 const finite = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** Stored tare correction of a peel run; damaged values switch the correction off. */
+/**
+ * Stored tare correction of a peel run; damaged values switch the correction off. Corrections saved
+ * before schema 7 had no tiers: they were switched on by the user after a full check, so they count
+ * as tier "full", confirmed by the user, with the offset from after detachment.
+ */
 function migrateTare(t: Partial<TareCorrection>): TareCorrection {
   const residualGf = finite(t.residualGf);
+  const tiers = ['full', 'short', 'not_checked', 'drifting'];
+  const sources = ['post-detach', 'pre-tare', 'none'];
   return {
     applied: t.applied === true && residualGf !== null,
     residualGf: residualGf ?? NaN,
@@ -211,6 +217,9 @@ function migrateTare(t: Partial<TareCorrection>): TareCorrection {
     preTareGf: finite(t.preTareGf),
     windowFromMm: finite(t.windowFromMm) ?? NaN,
     windowToMm: finite(t.windowToMm) ?? NaN,
+    tier: tiers.includes(t.tier as string) ? t.tier : 'full',
+    offsetSource: sources.includes(t.offsetSource as string) ? t.offsetSource : 'post-detach',
+    confirmedByUser: typeof t.confirmedByUser === 'boolean' ? t.confirmedByUser : true,
   };
 }
 
@@ -222,6 +231,10 @@ function migrateTareCheck(d: TareCheckSettings, t: Partial<TareCheckSettings> | 
     windowOffsetMm: nonNeg(t?.windowOffsetMm, d.windowOffsetMm),
     minWindowMm: nonNeg(t?.minWindowMm, d.minWindowMm),
     maxDriftGf: nonNeg(t?.maxDriftGf, d.maxDriftGf),
+    shortWindowMm: nonNeg(t?.shortWindowMm, d.shortWindowMm),
+    secondaryPeakSearchMm: nonNeg(t?.secondaryPeakSearchMm, d.secondaryPeakSearchMm),
+    largeOffsetFraction: nonNeg(t?.largeOffsetFraction, d.largeOffsetFraction),
+    allowPreTareOffset: typeof t?.allowPreTareOffset === 'boolean' ? t.allowPreTareOffset : d.allowPreTareOffset,
   };
 }
 

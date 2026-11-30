@@ -630,3 +630,15 @@ table.area-table td.note { font-size: 11px; }
 .misfiled-table td { vertical-align: top; }
 .misfiled-table .note { font-size: 11.5px; }
 .nowrap { white-space: nowrap; }
+
+/* 90° peel tare labels: neutral, ok, amber (review), blue (corrected) */
+.tare-badge.review, .tare-badge.tone-amber { background: #FFF1DC; color: #8A4B00; border: 1px solid #F0B35C; }
+.tare-badge.tone-neutral { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--rule); }
+.tare-badge.tone-ok { background: #E9F6EE; color: #1E6B3A; border: 1px solid #A9D8B8; }
+.tare-badge.tone-blue { background: var(--accent-weak); color: var(--accent); border: 1px solid #B9CCEB; }
+.tare-labels { margin: 2px 0 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tare-labels .tare-badge { margin-left: 0; }
+.tare-panel.review { background: #FFF8EC; border: 1px solid #F0C98A; border-radius: 6px; padding: 8px 10px; }
+.tare-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.tare-banner .warn { color: #8A4B00; font-weight: 600; }
+.tare-row-review td { background: #FFF8EC; }

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../state/AppContext';
-import { usePeel } from '../../state/peel';
+import { usePeel, type PeelRun } from '../../state/peel';
 import { ImportStep } from '../Sidebar';
-import { groupedRunFiles, RunPicker } from '../RunPicker';
+import { groupedRunFiles, RunPicker, type PickableRun } from '../RunPicker';
 import { NumberField } from '../lapShear/NumberField';
 import { fmt } from '../common';
 import { ExperimentPicker } from '../ExperimentPicker';
+import { tareLabelText } from '../../analysis/tareLabels';
 
 type Dims = { lengthMm: number; widthMm: number; thicknessMm: number; angleDeg: number };
 
@@ -69,7 +70,7 @@ export function PeelSidebar() {
           <h2>3. Runs on the graph</h2>
           <RunPicker
             files={files}
-            runs={picked.map((r) => ({ id: r.id, fileId: r.file.fileId, cycleNumber: r.cycle.cycleNumber, ok: r.result.ok, error: r.result.error, peakGf: r.result.peak?.forceGf ?? null, leftOut: (ps.analysisInclusion ?? {})[r.id] === false, tare: r.result.tare ? (r.meta.tareCorrection?.applied && r.result.tare.valid ? 'corrected' : r.result.tare.status === 'flagged' ? 'flagged' : r.result.tare.status === 'cannotCheck' ? 'cannotCheck' : null) : null, tareNote: r.result.tare?.reason || undefined }))}
+            runs={picked.map((r) => ({ id: r.id, fileId: r.file.fileId, cycleNumber: r.cycle.cycleNumber, ok: r.result.ok, error: r.result.error, peakGf: r.result.peak?.forceGf ?? null, leftOut: (ps.analysisInclusion ?? {})[r.id] === false, tare: pickerTare(r.result.tare), tareNote: r.result.tare ? tareLabelText(r.result.tare) + (r.result.tare.reason && !r.result.tare.withinTolerance ? ` — ${r.result.tare.reason}` : '') : undefined }))}
             selectedIds={selectedIds}
             setSelected={setPickedSelected}
             nameOf={(l) => names.get(l.parsed.fileId) ?? l.parsed.name}
@@ -81,4 +82,14 @@ export function PeelSidebar() {
       {runs.length > 0 && <GelDimensions />}
     </nav>
   );
+}
+
+/** Badge of a run in the run list: corrected, offset correctable in batch, offset to review, or not checked. */
+function pickerTare(t: PeelRun['result']['tare']): PickableRun['tare'] {
+  if (!t) return null;
+  if (t.applied) return 'corrected';
+  if (t.valid && t.autoEligible) return 'flagged';
+  if (t.valid && t.needsConfirmation) return 'review';
+  if (t.tier === 'not_checked') return 'cannotCheck';
+  return null;
 }

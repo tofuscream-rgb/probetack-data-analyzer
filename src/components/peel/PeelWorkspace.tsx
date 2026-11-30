@@ -1,6 +1,7 @@
 import { ContextBar } from '../ContextBar';
 import { useApp } from '../../state/AppContext';
 import { usePeel } from '../../state/peel';
+import { tareOverlay } from '../../analysis/tareLabels';
 import type { PeelState } from '../../types';
 import { ImportStatus } from '../FilesTab';
 import { PeelGraph } from './PeelGraph';
@@ -36,8 +37,8 @@ function PeelAnalysis() {
         const raw = t?.applied ? analyzePeelCycle(r.cycle, { ...r.meta, tareCorrection: undefined }, ps.settings).curve : undefined;
         return {
           file: r.file, cycle: r.cycle, curve: x.curve, endMm: x.detach.dispMm, endLabel: x.detach.source === 'manual' ? 'detachment (typed)' : 'detachment',
-          extra: <TarePanel run={r} onToggle={(on) => setTareCorrection([r.id], on)} />,
-          residual: t ? { fromMm: t.windowFromMm, toMm: t.windowToMm, levelGf: t.residualGf, rawCurve: raw } : undefined,
+          extra: <TarePanel run={r} onToggle={(on) => setTareCorrection([r.id], on, true)} />,
+          residual: (() => { const o = t ? tareOverlay(t, x.curve) : null; return o ? { ...o, rawCurve: raw } : undefined; })(),
           facts: [
             ['Gel', `${fmt(r.meta.lengthMm, 1)} × ${fmt(r.meta.widthMm, 2)} × ${fmt(r.meta.thicknessMm, 2)} mm (L × w × t), peel angle ${fmt(r.meta.angleDeg, 0)}°`],
             ['Steady-state window', `${fmt(x.window.fromMm, 1)}–${fmt(x.window.toMm, 1)} mm (${x.window.n} points), CV ${fmt(x.plateau.cv * 100, 1)} %`],
@@ -96,10 +97,10 @@ export function PeelWorkspace() {
       <ContextBar />
       <TareBanner
         runs={runs}
-        onCorrectAll={() => setTareCorrection(runs.filter((r) => r.result.tare?.status === 'flagged').map((r) => r.id), true)}
+        onCorrectAll={() => setTareCorrection(runs.filter((r) => r.result.tare?.autoEligible && !r.result.tare.applied).map((r) => r.id), true)}
         onUndoAll={() => setTareCorrection(runs.filter((r) => r.meta.tareCorrection?.applied).map((r) => r.id), false)}
         onReview={() => {
-          const first = runs.find((r) => r.result.tare?.status === 'flagged' && !r.meta.tareCorrection?.applied) ?? runs.find((r) => r.result.tare?.status === 'flagged');
+          const first = runs.find((r) => r.result.tare?.needsConfirmation && r.result.tare.valid && !r.result.tare.applied) ?? runs.find((r) => r.result.tare?.valid && !r.result.tare.applied) ?? runs.find((r) => r.result.tare?.valid);
           setPick({ chargeRatio: null, concentration: null, substrate: null, gel: null, hold: null });
           set({ tab: 'analysis' });
           if (first) setUi({ focusId: first.id });
@@ -124,3 +125,4 @@ export function PeelWorkspace() {
     </section>
   );
 }
+

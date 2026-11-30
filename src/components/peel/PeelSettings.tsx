@@ -69,18 +69,31 @@ export function PeelSettings() {
             <input type="checkbox" checked={s.tareCheck.enabled} onChange={(e) => sub('tareCheck', { enabled: e.target.checked })} /> Check that the force returns to zero after detachment
           </label>
           <div className="pair">
-            <NumberField label="Flag if |residual| above (gf)" value={s.tareCheck.thresholdGf} min={0} onCommit={(v) => v !== null && sub('tareCheck', { thresholdGf: v })} />
+            <NumberField label="Tolerance: correct only if |offset| above (gf)" value={s.tareCheck.thresholdGf} min={0} onCommit={(v) => v !== null && sub('tareCheck', { thresholdGf: v })} />
             <NumberField label="Window starts after detachment (mm)" value={s.tareCheck.windowOffsetMm} min={0} onCommit={(v) => v !== null && sub('tareCheck', { windowOffsetMm: v })} />
-            <NumberField label="Shortest window (mm)" value={s.tareCheck.minWindowMm} min={0} onCommit={(v) => v !== null && sub('tareCheck', { minWindowMm: v })} />
+            <NumberField label="Full tail: window at least (mm)" value={s.tareCheck.minWindowMm} min={0} onCommit={(v) => v !== null && sub('tareCheck', { minWindowMm: v })} />
+            <NumberField label="Short tail: window at least (mm)" value={s.tareCheck.shortWindowMm} min={0} onCommit={(v) => v !== null && sub('tareCheck', { shortWindowMm: v })} />
             <NumberField label="Largest drift in the window (gf)" value={s.tareCheck.maxDriftGf} min={0} onCommit={(v) => v !== null && sub('tareCheck', { maxDriftGf: v })} />
+            <NumberField label="Look for a secondary peak within (mm after detachment)" value={s.tareCheck.secondaryPeakSearchMm} min={0} onCommit={(v) => v !== null && sub('tareCheck', { secondaryPeakSearchMm: v })} />
+            <NumberField label="Large offset: above this fraction of the plateau" value={s.tareCheck.largeOffsetFraction} min={0} onCommit={(v) => v !== null && sub('tareCheck', { largeOffsetFraction: v })} />
           </div>
+          <label className="check-row">
+            <input type="checkbox" checked={s.tareCheck.allowPreTareOffset} onChange={(e) => sub('tareCheck', { allowPreTareOffset: e.target.checked })} /> Allow the pre-tare offset for runs without a usable tail (off until validated; each run still needs <em>Apply correction</em>)
+          </label>
           <p className="note">
             The clamp is tightened before the test and presses on the single-axis load cell. <em>Zero load</em> tares this force out of the reading,
             but the load is still physically there: once peeling starts it is replaced by the strip tension, and after the strip detaches it is
             released, so the reading settles at about minus the tared value instead of 0 (for example, a Wait block read +22.9 gf before Zero load and
             the force settled at +22.4 gf tensile after detachment). If this offset is constant during the peel, the whole curve is shifted and G<sub>peel</sub> is
-            over- or underestimated by the same amount. The residual is the mean force from detachment + the offset to the end of stage travel. Flagged runs
-            are never corrected automatically: use <em>Correct for tare offset</em> in a run’s details, or the banner.
+            over- or underestimated by the same amount.
+          </p>
+          <p className="note">
+            <strong>Window:</strong> from detachment + the start offset to the end of travel; if a small secondary peak (loose strip or a last fibril) follows
+            within the search distance, from where it has decayed. <strong>Tiers:</strong> <em>full tail</em> (window ≥ full-tail length, drift within limits) can be
+            corrected with <em>Correct all flagged</em>; <em>short tail</em> (≥ short-tail length) and <em>drifting</em> need <em>Apply correction</em> run by run;
+            <em> not checked</em> (shorter, or no data after detachment) keeps G as measured. Offsets within the tolerance are never subtracted. An offset above the
+            large-offset fraction of the plateau (a strip that never detached looks the same) and a disagreement with the force tared out before Zero load
+            (<em>pre-tare mismatch</em>) also need review.
           </p>
         </Section>
         <Section title="Default gel dimensions">

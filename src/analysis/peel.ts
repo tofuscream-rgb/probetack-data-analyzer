@@ -144,7 +144,10 @@ export function analyzePeel(run: RunInput & { preTareGf?: number | null }, meta:
   // F_tensile' = F_tensile − r, and F_tensile = sign × Fz, so Fz' = Fz − sign × r.
   const sign = raw.curve.loadingSign;
   const force = Float64Array.from(run.force_gf, (v) => v - sign * tare.offsetGf);
-  const corrected = analyzePeelCore({ ...run, force_gf: force }, meta, { ...s, direction: sign < 0 ? 'negative' : 'positive' });
+  // The detachment found on the uncorrected trace (where the offset window starts) is kept: on the shifted
+  // trace a dip after a large initiation peak can fall under the detection threshold and be taken for
+  // detachment, which would move the steady-state window onto the initiation peak.
+  const corrected = analyzePeelCore({ ...run, force_gf: force }, meta, { ...s, direction: sign < 0 ? 'negative' : 'positive' }, tare.detachMm);
   const what = tare.offsetSource === 'pre-tare' ? 'force tared out before Zero load' : 'offset after detachment';
   return {
     ...corrected,
@@ -306,10 +309,11 @@ export function checkTare(r: PeelResult, preTareGf: number | null, tc: PeelSetti
   };
 }
 
-function analyzePeelCore(run: RunInput, meta: PeelRunMeta, s: PeelSettings): PeelResult {
+/** `keepDetachMm`: detachment of the uncorrected trace, kept when the tare-corrected trace is analysed. */
+function analyzePeelCore(run: RunInput, meta: PeelRunMeta, s: PeelSettings, keepDetachMm: number | null = null): PeelResult {
   const curve = analyzeLapShear(
     run,
-    { lengthMm: meta.lengthMm, widthMm: meta.widthMm, thicknessMm: meta.thicknessMm, failureMode: meta.failureMode, manualFailureMm: meta.manualDetachMm },
+    { lengthMm: meta.lengthMm, widthMm: meta.widthMm, thicknessMm: meta.thicknessMm, failureMode: meta.failureMode, manualFailureMm: meta.manualDetachMm ?? keepDetachMm },
     curveSettings(s),
   );
   const dims = { lengthMm: meta.lengthMm, widthMm: meta.widthMm, thicknessMm: meta.thicknessMm, angleDeg: meta.angleDeg };
@@ -345,10 +349,13 @@ function analyzePeelCore(run: RunInput, meta: PeelRunMeta, s: PeelSettings): Pee
   const time = run.time_s;
   let maxDisp = 0;
   for (let i = 0; i < dispMm.length; i++) if (Number.isFinite(dispMm[i]) && Number.isFinite(loadGf[i])) maxDisp = Math.max(maxDisp, dispMm[i]);
+  const kept = meta.manualDetachMm === null && keepDetachMm !== null && curve.failure.dispMm !== null;
   const detach = {
     dispMm: curve.failure.dispMm,
-    source: curve.failure.source,
-    note: curve.failure.note.replace('Complete failure', 'Detachment').replace('Failure displacement', 'Detachment').replace('failure point', 'detachment point'),
+    source: kept ? ('auto' as const) : curve.failure.source,
+    note: kept
+      ? `Detachment of the uncorrected trace (${curve.failure.dispMm!.toFixed(2)} mm), kept after the tare correction.`
+      : curve.failure.note.replace('Complete failure', 'Detachment').replace('Failure displacement', 'Detachment').replace('failure point', 'detachment point'),
   };
   const peeled = detach.dispMm ?? maxDisp;
 

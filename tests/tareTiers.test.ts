@@ -175,4 +175,27 @@ describe('90° peel tare offset: tiers, guards and confirmation', () => {
     expect(tareGroupNote([t(3, 10, meta({ tareCorrection: on() })), t(3, 1.5), t(0.5)])).toBe('1 corrected · 1 within tolerance · 1 not checked');
     expect(tareGroupNote([t(0.5), t(null)])).toMatch(/^all runs not checked/);
   });
+
+  it('keeps the detachment of the uncorrected trace, so a dip after a large initiation peak is not taken for detachment', () => {
+    // Like PET_dec_1, 15:19: initiation spike of 34 gf at 0.8 mm, dip to −1.5 gf, a low 10–11 gf plateau
+    // (offset 4.5 gf included) until detachment at 48.8 mm, then a flat 4.5 gf tail to 63 mm.
+    const F: number[] = [];
+    for (let i = 0; i <= 630; i++) {
+      const d = i * 0.1;
+      const t = d < 0.8 ? 34 * (d / 0.8) : d < 1.9 ? 34 - (35.5 * (d - 0.8)) / 1.1 : d < 6 ? -1.5 + (12 * (d - 1.9)) / 4.1 : d < 48 ? 10.5 : d < 49 ? 10.5 - 6 * (d - 48) : 4.5;
+      F.push(-t);
+    }
+    const run = { time_s: F.map((_, i) => i * 0.02), z_mm: F.map((_, i) => -i * 0.1), force_gf: F, amplitudeMm: -65 };
+    const m = meta({ widthMm: 20 });
+    const raw = analyzePeel(run, m, settings());
+    expect(raw.tare!.offsetGf).toBeCloseTo(4.5, 1);
+    const c = analyzePeel(run, meta({ widthMm: 20, tareCorrection: on() }), settings());
+    expect(c.tare!.applied).toBe(true);
+    expect(c.detach.dispMm).toBeCloseTo(raw.tare!.detachMm!, 6); // not ~2 mm after the spike
+    expect(c.window.toMm).toBeGreaterThan(30);
+    expect(c.plateau.meanGf).toBeLessThan(raw.plateau.meanGf); // subtracting a positive offset lowers F̄ss …
+    expect(c.toughnessJm2).toBeLessThan(raw.toughnessJm2); // … and G_peel
+    expect(c.plateau.meanGf).toBeCloseTo(6, 0);
+  });
 });
+

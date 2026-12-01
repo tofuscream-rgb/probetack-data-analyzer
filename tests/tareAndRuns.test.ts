@@ -9,7 +9,7 @@ import { GF_TO_N, type PeelRunMeta, type PeelSettings } from '../src/types';
 import { enc } from './helpers';
 
 const settings = (patch: Partial<PeelSettings> = {}): PeelSettings => ({ ...defaultPeel().settings, ...patch });
-const meta = (patch: Partial<PeelRunMeta> = {}): PeelRunMeta => ({ lengthMm: 60, widthMm: 10, thicknessMm: 1, angleDeg: 90, failureMode: 'unspecified', manualDetachMm: null, ...patch });
+const meta = (patch: Partial<PeelRunMeta> = {}): PeelRunMeta => ({ lengthMm: 50, widthMm: 10, thicknessMm: 1, angleDeg: 90, failureMode: 'unspecified', manualDetachMm: null, ...patch });
 
 /**
  * Synthetic 90° peel at 0.1 mm per sample, pulled in −z (tensile force recorded negative):

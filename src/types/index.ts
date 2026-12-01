@@ -319,8 +319,11 @@ export interface LapShearSettings {
   integration: { mode: IntegrationMode; fromMm: number; toMm: number };
   /** Zero-force baseline from the first valid points, only when they pass the unloaded-region checks. */
   baseline: { enabled: boolean; points: number; maxSpreadGf: number };
-  /** Complete failure: loading force below `fraction` × peak for `consecutive` valid points after the peak. */
-  failure: { auto: boolean; fraction: number; consecutive: number };
+  /**
+   * Complete failure: loading force below `fraction` × peak for `consecutive` valid points after the peak.
+   * `minDispMm`: not before this displacement (90° peel: the strip cannot detach before its bonded length is peeled).
+   */
+  failure: { auto: boolean; fraction: number; consecutive: number; minDispMm?: number };
   /** Sign of the loading force: detected from the data, or set by the user. */
   direction: 'auto' | 'negative' | 'positive';
   /** A time step longer than this multiple of the median step is a measurement gap and is not integrated across. */

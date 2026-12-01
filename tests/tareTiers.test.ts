@@ -7,7 +7,7 @@ import { GF_TO_N, type PeelRunMeta, type PeelSettings, type TareCorrection } fro
 
 const tareDefaults = defaultPeel().settings.tareCheck;
 const settings = (tare: Partial<PeelSettings['tareCheck']> = {}): PeelSettings => ({ ...defaultPeel().settings, tareCheck: { ...tareDefaults, ...tare } });
-const meta = (patch: Partial<PeelRunMeta> = {}): PeelRunMeta => ({ lengthMm: 60, widthMm: 10, thicknessMm: 1, angleDeg: 90, failureMode: 'unspecified', manualDetachMm: null, ...patch });
+const meta = (patch: Partial<PeelRunMeta> = {}): PeelRunMeta => ({ lengthMm: 50, widthMm: 10, thicknessMm: 1, angleDeg: 90, failureMode: 'unspecified', manualDetachMm: null, ...patch });
 const on = (confirmedByUser = false): TareCorrection => ({ applied: true, residualGf: NaN, driftGf: NaN, preTareGf: null, windowFromMm: NaN, windowToMm: NaN, confirmedByUser });
 
 /**
@@ -196,6 +196,29 @@ describe('90° peel tare offset: tiers, guards and confirmation', () => {
     expect(c.plateau.meanGf).toBeLessThan(raw.plateau.meanGf); // subtracting a positive offset lowers F̄ss …
     expect(c.toughnessJm2).toBeLessThan(raw.toughnessJm2); // … and G_peel
     expect(c.plateau.meanGf).toBeCloseTo(6, 0);
+  });
+
+  it('never puts detachment before the gel length is peeled (50 mm strip)', () => {
+    // A 3 mm dip to 0 at 30 mm (e.g. the strip slipping) followed by more peeling to 50 mm, then a flat 4 gf tail.
+    const F: number[] = [];
+    for (let i = 0; i <= 560; i++) {
+      const d = i * 0.1;
+      const t = d < 2 ? 100 * d : d >= 30 && d < 33 ? 0 : d < 50 ? 200 : d < 51 ? 200 * (51 - d) : 0;
+      F.push(-(t + 4));
+    }
+    const run = { time_s: F.map((_, i) => i * 0.02), z_mm: F.map((_, i) => -i * 0.1), force_gf: F, amplitudeMm: -65 };
+    const r = analyzePeel(run, meta(), settings());
+    expect(r.detach.dispMm).toBeGreaterThanOrEqual(50); // not at 30 mm
+    expect(r.window.toMm).toBeGreaterThan(30);
+    expect(r.tare!.detachMm).toBeGreaterThanOrEqual(50);
+    expect(r.tare!.offsetGf).toBeCloseTo(4, 6);
+    // With a 25 mm gel the same dip (at 30 mm) would be accepted as detachment.
+    expect(analyzePeel(run, meta({ lengthMm: 25 }), settings()).detach.dispMm).toBeCloseTo(30, 0);
+    // A stage stopped before the strip was peeled: not checked, and why.
+    const short = { ...run, force_gf: F.slice(0, 450), time_s: run.time_s.slice(0, 450), z_mm: run.z_mm.slice(0, 450) };
+    const t = analyzePeel(short, meta(), settings()).tare!;
+    expect(t.tier).toBe('not_checked');
+    expect(t.reason).toMatch(/before the 50 mm strip was peeled/);
   });
 });
 

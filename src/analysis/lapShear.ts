@@ -323,8 +323,9 @@ export function analyzeLapShear(run: RunInput, meta: LapShearRunMeta, s: LapShea
     const need = Math.max(1, Math.round(s.failure.consecutive));
     let runStart = -1;
     let count = 0;
+    const minDisp = s.failure.minDispMm ?? -Infinity;
     for (const i of valid) {
-      if (i <= ip) continue;
+      if (i <= ip || disp[i] < minDisp) continue;
       if (loadGf[i] < thr) {
         if (count === 0) runStart = i;
         if (++count >= need) break;
@@ -336,7 +337,7 @@ export function analyzeLapShear(run: RunInput, meta: LapShearRunMeta, s: LapShea
       failure.source = 'auto';
       failure.note = `Complete failure: loading force fell below ${(s.failure.fraction * 100).toFixed(1)}% of the peak (${thr.toFixed(2)} gf) and stayed there for ${need} consecutive valid points.`;
     } else {
-      failure.note = `Complete failure could not be identified: the force never stayed below ${(s.failure.fraction * 100).toFixed(1)}% of the peak for ${need} consecutive points. Failure displacement left blank.`;
+      failure.note = `Complete failure could not be identified: the force never stayed below ${(s.failure.fraction * 100).toFixed(1)}% of the peak for ${need} consecutive points${Number.isFinite(s.failure.minDispMm ?? NaN) ? ` after ${s.failure.minDispMm} mm` : ''}. Failure displacement left blank.`;
     }
   }
   const toFailure = failure.dispMm !== null ? workBetween(segs, 0, failure.dispMm) : null;

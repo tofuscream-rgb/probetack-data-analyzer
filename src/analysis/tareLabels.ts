@@ -16,6 +16,7 @@ export function tareLabels(t: TareResult | null): TareLabel[] {
   if (t.offsetSource === 'pre-tare') out.push({ text: 'Offset: pre-tare', tone: 'amber', title: 'No usable tail; the force tared out before Zero load is used as the offset' });
   else if (t.tier === 'full' || t.tier === 'drifting') out.push({ text: 'Offset: full tail', tone: 'neutral', title: len });
   else if (t.tier === 'short') out.push({ text: 'Offset: short tail', tone: 'amber', title: len });
+  else if (t.tier === 'very_short') out.push({ text: 'Offset: very short tail', tone: 'amber', title: `${len}; check the peel curve before correcting` });
   else out.push({ text: 'Offset: not checked', tone: 'neutral', title: t.reason });
   if (t.withinTolerance) out.push({ text: 'within tolerance', tone: 'ok', title: `|offset| ≤ threshold: ${t.offsetGf.toFixed(2)} gf, not subtracted` });
   if (t.tier === 'drifting') out.push({ text: 'drifting', tone: 'amber', title: `Drift ${t.driftGf.toFixed(2)} gf between the two halves of the window` });

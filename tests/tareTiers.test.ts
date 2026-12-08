@@ -63,8 +63,8 @@ describe('90° peel tare offset: tiers, guards and confirmation', () => {
     expect(raw.toughnessJm2 - confirmed.toughnessJm2).toBeCloseTo(gShift(10), 6);
   });
 
-  it('a 0.5 mm tail, or none, is "not checked" and G stays as measured', () => {
-    for (const tail of [0.5, null]) {
+  it('a 0.4 mm tail, or none, is "not checked" and G stays as measured', () => {
+    for (const tail of [0.4, null]) {
       const raw = analyzePeel(peelRun(10, tail), meta(), settings());
       expect(raw.tare!.tier).toBe('not_checked');
       expect(raw.tare!.valid).toBe(false);
@@ -73,6 +73,35 @@ describe('90° peel tare offset: tiers, guards and confirmation', () => {
       expect(tried.tare!.applied).toBe(false);
       expect(tried.toughnessJm2).toBe(raw.toughnessJm2);
     }
+  });
+
+  it('a 0.8 mm flat tail at +17.5 gf is "very_short": needs confirmation, subtracted only when confirmed', () => {
+    const raw = analyzePeel(peelRun(17.5, 0.8), meta(), settings());
+    const t = raw.tare!;
+    expect(t.tier).toBe('very_short');
+    expect(t.windowLengthMm).toBeCloseTo(0.8, 6);
+    expect(t.nWindow).toBeGreaterThanOrEqual(5);
+    expect(t.offsetGf).toBeCloseTo(17.5, 6);
+    expect(t.valid).toBe(true);
+    expect(t.autoEligible).toBe(false);
+    expect(t.needsConfirmation).toBe(true);
+    expect(t.reason).toContain('very short tail (0.80 mm); check the peel curve before correcting');
+    // Correct all flagged (no confirmation): not applied.
+    const batch = analyzePeel(peelRun(17.5, 0.8), meta({ tareCorrection: on(false) }), settings());
+    expect(batch.tare!.applied).toBe(false);
+    expect(batch.toughnessJm2).toBe(raw.toughnessJm2);
+    // Apply correction on the run: subtracted.
+    const c = analyzePeel(peelRun(17.5, 0.8), meta({ tareCorrection: on(true) }), settings());
+    expect(c.tare!.applied).toBe(true);
+    expect(c.plateau.meanGf).toBeCloseTo(raw.plateau.meanGf - 17.5, 6);
+    expect(raw.toughnessJm2 - c.toughnessJm2).toBeCloseTo(gShift(17.5), 6);
+    // After a small secondary peak, the very short tail starts once the peak has decayed.
+    const bumped = analyzePeel(peelRun(17.5, 0.8, { bump: { atMm: 52.2, gf: 25 } }), meta(), settings()).tare!;
+    expect(bumped.secondaryPeak).not.toBeNull();
+    expect(bumped.offsetGf).toBeCloseTo(17.5, 6);
+    expect(['very_short', 'short']).toContain(bumped.tier);
+    // Under 0.5 mm, or fewer than 5 points: not checked.
+    expect(analyzePeel(peelRun(17.5, 0.4), meta(), settings()).tare!.tier).toBe('not_checked');
   });
 
   it('starts the window after a secondary peak has decayed, and the offset is right', () => {
@@ -163,7 +192,8 @@ describe('90° peel tare offset: tiers, guards and confirmation', () => {
     const txt = (r: ReturnType<typeof analyzePeel>) => tareLabels(r.tare).map((l) => l.text);
     expect(txt(analyzePeel(peelRun(10, 3), meta({ tareCorrection: on() }), settings()))).toEqual(['Offset: full tail', 'corrected']);
     expect(txt(analyzePeel(peelRun(10, 1.5), meta(), settings()))).toEqual(['Offset: short tail']);
-    expect(txt(analyzePeel(peelRun(10, 0.5), meta(), settings()))).toEqual(['Offset: not checked']);
+    expect(txt(analyzePeel(peelRun(10, 0.4), meta(), settings()))).toEqual(['Offset: not checked']);
+    expect(txt(analyzePeel(peelRun(10, 0.8), meta(), settings()))).toEqual(['Offset: very short tail']);
     expect(txt(analyzePeel(peelRun(1.5, 3), meta(), settings()))).toEqual(['Offset: full tail', 'within tolerance']);
     expect(txt(analyzePeel(peelRun(10, 4, { driftGf: 5 }), meta(), settings()))).toEqual(['Offset: full tail', 'drifting']);
     expect(txt(analyzePeel(peelRun(300, 3), meta(), settings()))).toEqual(['Offset: full tail', 'large offset - review']);
@@ -172,8 +202,8 @@ describe('90° peel tare offset: tiers, guards and confirmation', () => {
     expect(txt(analyzePeel(peelRun(15, null, { preTareGf: 15 }), meta(), settings({ allowPreTareOffset: true })))).toEqual(['Offset: pre-tare']);
     // Group counts; a group never checked says so.
     const t = (tail: number | null, off = 10, m = meta()) => analyzePeel(peelRun(off, tail), m, settings()).tare;
-    expect(tareGroupNote([t(3, 10, meta({ tareCorrection: on() })), t(3, 1.5), t(0.5)])).toBe('1 corrected · 1 within tolerance · 1 not checked');
-    expect(tareGroupNote([t(0.5), t(null)])).toMatch(/^all runs not checked/);
+    expect(tareGroupNote([t(3, 10, meta({ tareCorrection: on() })), t(3, 1.5), t(0.4)])).toBe('1 corrected · 1 within tolerance · 1 not checked');
+    expect(tareGroupNote([t(0.4), t(null)])).toMatch(/^all runs not checked/);
   });
 
   it('keeps the detachment of the uncorrected trace, so a dip after a large initiation peak is not taken for detachment', () => {

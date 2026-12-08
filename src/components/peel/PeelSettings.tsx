@@ -90,8 +90,9 @@ export function PeelSettings() {
           <p className="note">
             <strong>Window:</strong> from detachment + the start offset to the end of travel; if a small secondary peak (loose strip or a last fibril) follows
             within the search distance, from where it has decayed. <strong>Tiers:</strong> <em>full tail</em> (window ≥ full-tail length, drift within limits) can be
-            corrected with <em>Correct all flagged</em>; <em>short tail</em> (≥ short-tail length) and <em>drifting</em> need <em>Apply correction</em> run by run;
-            <em> not checked</em> (shorter, or no data after detachment) keeps G as measured. Offsets within the tolerance are never subtracted. An offset above the
+            corrected with <em>Correct all flagged</em>; <em>short tail</em> (≥ short-tail length), <em>very short tail</em> (0.5 mm to the short-tail length, at
+            least 5 points; check the peel curve first) and <em>drifting</em> need <em>Apply correction</em> run by run; <em>not checked</em> (under 0.5 mm, fewer
+            than 5 points, or no data after detachment) keeps G as measured. Offsets within the tolerance are never subtracted. An offset above the
             large-offset fraction of the plateau (a strip that never detached looks the same) and a disagreement with the force tared out before Zero load
             (<em>pre-tare mismatch</em>) also need review.
           </p>

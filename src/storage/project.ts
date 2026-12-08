@@ -208,7 +208,7 @@ const finite = (v: unknown): number | null => (typeof v === 'number' && Number.i
  */
 function migrateTare(t: Partial<TareCorrection>): TareCorrection {
   const residualGf = finite(t.residualGf);
-  const tiers = ['full', 'short', 'not_checked', 'drifting'];
+  const tiers = ['full', 'short', 'very_short', 'not_checked', 'drifting'];
   const sources = ['post-detach', 'pre-tare', 'none'];
   return {
     applied: t.applied === true && residualGf !== null,

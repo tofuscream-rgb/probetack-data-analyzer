@@ -158,6 +158,10 @@ export function analyzePeel(run: RunInput & { preTareGf?: number | null }, meta:
 
 const meanOf = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 
+/** Shortest tail (mm) and fewest points that can give a "very_short" offset, corrected only after confirmation. */
+export const VERY_SHORT_TAIL_MM = 0.5;
+export const VERY_SHORT_TAIL_POINTS = 5;
+
 /**
  * Tare offset after detachment.
  *  1. Detachment: the detected (or typed) one; when none was found — a constant offset can keep the
@@ -165,7 +169,8 @@ const meanOf = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
  *  2. Window: from detachment + windowOffsetMm to the end of travel; when a small secondary peak (loose
  *     strip, last fibril) lies within secondaryPeakSearchMm after detachment, from the first point after
  *     it that is within thresholdGf of the later level.
- *  3. Tier: "not_checked" (window < shortWindowMm or no data), "short" (< minWindowMm), "drifting"
+ *  3. Tier: "not_checked" (window < 0.5 mm, fewer than 5 points, or no data), "very_short" (0.5 mm to
+ *     shortWindowMm, at least 5 points; only after confirmation), "short" (< minWindowMm), "drifting"
  *     (|drift| > maxDriftGf), else "full".
  *  4. Guards: within tolerance (|offset| ≤ thresholdGf, never subtracted), large offset (> fraction of
  *     the plateau: review), pre-tare match or mismatch (a mismatch blocks the batch correction).
@@ -279,15 +284,17 @@ export function checkTare(r: PeelResult, preTareGf: number | null, tc: PeelSetti
   const win = valid.filter((i) => dispMm[i] >= from && dispMm[i] <= to);
   const lengthMm = win.length ? Math.max(0, to - from) : 0;
   const placed: TareResult = { ...base, windowFromMm: from, windowToMm: to, nWindow: win.length, windowLengthMm: lengthMm, detachFrom, detachMm, secondaryPeak };
-  if (!(lengthMm >= shortMm) || win.length < 4) {
-    return unchecked({ ...placed, reason: win.length ? `Not checked: only ${lengthMm.toFixed(2)} mm of data after detachment (at least ${shortMm} mm needed).` : 'Not checked: no data after detachment (the stage stopped at detachment).' });
+  // A tail shorter than shortWindowMm can still be used, after confirmation, from 0.5 mm with at least 5 points.
+  const veryShort = !(lengthMm >= shortMm && win.length >= 4) && lengthMm >= VERY_SHORT_TAIL_MM && win.length >= VERY_SHORT_TAIL_POINTS;
+  if (!(lengthMm >= shortMm && win.length >= 4) && !veryShort) {
+    return unchecked({ ...placed, reason: win.length ? `Not checked: only ${lengthMm.toFixed(2)} mm (${win.length} points) of data after detachment (at least ${VERY_SHORT_TAIL_MM} mm and ${VERY_SHORT_TAIL_POINTS} points needed).` : 'Not checked: no data after detachment (the stage stopped at detachment).' });
   }
 
   const vals = win.map((i) => loadGf[i]);
   const offsetGf = meanOf(vals);
   const half = Math.floor(vals.length / 2);
   const driftGf = meanOf(vals.slice(half)) - meanOf(vals.slice(0, half));
-  const tier: TareTier = lengthMm < tc.minWindowMm ? 'short' : Math.abs(driftGf) > tc.maxDriftGf ? 'drifting' : 'full';
+  const tier: TareTier = veryShort ? 'very_short' : lengthMm < tc.minWindowMm ? 'short' : Math.abs(driftGf) > tc.maxDriftGf ? 'drifting' : 'full';
   const withinTolerance = Math.abs(offsetGf) <= tc.thresholdGf;
   // Large offset, or (without a detected detachment) a level close to the peel force: the strip may still be attached.
   const largeOffset = Number.isFinite(plateauGf) && Math.abs(offsetGf) > largeFrac * Math.abs(plateauGf);
@@ -295,6 +302,7 @@ export function checkTare(r: PeelResult, preTareGf: number | null, tc: PeelSetti
   const autoEligible = !withinTolerance && tier === 'full' && !largeOffset && preTareCheck !== 'mismatch';
   const needsConfirmation = !withinTolerance && !autoEligible;
   const reasons = [
+    tier === 'very_short' ? `very short tail (${lengthMm.toFixed(2)} mm); check the peel curve before correcting` : null,
     tier === 'short' ? `short tail (${lengthMm.toFixed(2)} mm)` : null,
     tier === 'drifting' ? `force drifting by ${driftGf.toFixed(2)} gf` : null,
     largeOffset ? `large offset (${((offsetGf / plateauGf) * 100).toFixed(0)} % of the plateau${detachFrom === 'settled' ? '; the strip may not have detached' : ''})` : null,
@@ -488,7 +496,7 @@ export const PEEL_EQUATIONS: { title: string; tex?: string; text: string; refs: 
   {
     title: 'Post-detachment tare check and correction',
     tex: String.raw`F_{\text{res}} = \frac{1}{n}\sum_{i \in [\delta_{\text{det}} + \Delta,\ \delta_{\text{end}}]} F_i,\qquad G_{\text{corrected}} = G_{\text{raw}} - \frac{F_{\text{res}}\,(\text{gf}\rightarrow\text{N})}{w}\,(1-\cos\theta)`,
-    text: 'The clamp is tightened before the test and presses on the single-axis load cell; Zero load tares this force out of the reading, but it is still there. Once peeling starts it is replaced by the strip tension, and after detachment it is released, so the reading settles at about minus the tared value instead of 0. Detachment is the automatic detachment point (end of the final drop; if a constant offset hides it, the start of the final settled stretch), never before the gel length (the bonded strip length, default 50 mm) has been peeled; the corrected trace keeps this detachment. F_res = mean tensile force in the window from detachment + Δ (default 1.5 mm) to the end of travel; if a small secondary peak (loose strip or last fibril) lies within 2 mm after detachment, the window starts at the first point after it within the tolerance of the later level. Tier: full tail (window ≥ 2 mm and drift ≤ 2 gf between its halves), short tail (1–2 mm), drifting (long enough, drift > 2 gf) or not checked (< 1 mm or no data after detachment). |F_res| ≤ 2 gf is within tolerance and never subtracted. Only full tails outside the tolerance, with |F_res| ≤ 50 % of the plateau force and no pre-tare mismatch, can be corrected in one step (Correct all flagged); short, drifting, large and mismatching offsets need Apply correction run by run. When a stationary block (e.g. a Wait) precedes Zero load, the expected offset is minus its mean Fz (tensile sign); within 2 gf of F_res is a pre-tare match, otherwise a mismatch. Optionally (off by default) a run without a usable tail can be corrected with that expected offset. The correction subtracts the offset from the whole tensile-force trace before every calculation, so at 90° G_peel falls by F_res × 0.00980665 / w; G as measured and corrected, the tier, the offset source and whether the user confirmed it are listed in every table and export.',
+    text: 'The clamp is tightened before the test and presses on the single-axis load cell; Zero load tares this force out of the reading, but it is still there. Once peeling starts it is replaced by the strip tension, and after detachment it is released, so the reading settles at about minus the tared value instead of 0. Detachment is the automatic detachment point (end of the final drop; if a constant offset hides it, the start of the final settled stretch), never before the gel length (the bonded strip length, default 50 mm) has been peeled; the corrected trace keeps this detachment. F_res = mean tensile force in the window from detachment + Δ (default 1.5 mm) to the end of travel; if a small secondary peak (loose strip or last fibril) lies within 2 mm after detachment, the window starts at the first point after it within the tolerance of the later level. Tier: full tail (window ≥ 2 mm and drift ≤ 2 gf between its halves), short tail (1–2 mm), very short tail (0.5–1 mm with at least 5 points), drifting (long enough, drift > 2 gf) or not checked (< 0.5 mm, fewer than 5 points, or no data after detachment). |F_res| ≤ 2 gf is within tolerance and never subtracted. Only full tails outside the tolerance, with |F_res| ≤ 50 % of the plateau force and no pre-tare mismatch, can be corrected in one step (Correct all flagged); short, very short, drifting, large and mismatching offsets need Apply correction run by run (for a very short tail, check the peel curve first). When a stationary block (e.g. a Wait) precedes Zero load, the expected offset is minus its mean Fz (tensile sign); within 2 gf of F_res is a pre-tare match, otherwise a mismatch. Optionally (off by default) a run without a usable tail can be corrected with that expected offset. The correction subtracts the offset from the whole tensile-force trace before every calculation, so at 90° G_peel falls by F_res × 0.00980665 / w; G as measured and corrected, the tier, the offset source and whether the user confirmed it are listed in every table and export.',
     refs: [],
     note: 'instrument check defined by this analyzer (no literature source); 1 gf = 0.00980665 N.',
   },

@@ -445,7 +445,7 @@ export interface TareCorrection {
 }
 
 /** How much flat force there is after detachment: see the Methods panel. */
-export type TareTier = 'full' | 'short' | 'not_checked' | 'drifting';
+export type TareTier = 'full' | 'short' | 'very_short' | 'not_checked' | 'drifting';
 export type TareOffsetSource = 'post-detach' | 'pre-tare' | 'none';
 
 /** Post-detachment tare check of 90° peel runs (see the Methods panel). */
